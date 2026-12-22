@@ -1,0 +1,29 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments / local env
+.venv/
+venv/
+.env
+.env.*
+
+# Large binary weights, archives, and caches
+*.pkl
+*.pickle
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.ckpt
+*.zip
+*.tar.gz
+*.npz
+
+# Logs & scratch outputs
+*.log
+/tmp/
+p115b_shards/
+p116_shards/
+.DS_Store
