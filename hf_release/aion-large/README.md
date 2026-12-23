@@ -12,6 +12,8 @@ tags:
 
 # AION-Large (`aion-large`)
 
+![AION-Large](assets/aion-large-banner.png)
+
 **Pure Apache-2.0** zero-shot probabilistic and point time-series forecasting (`large` tier) with a **Chronos-2-compatible `predict_df` API**, strict zero-leakage causality, and flat/nighttime-zero window guarding (`min_target_std=1e-6`).
 
 ## 5-Line Quickstart
@@ -27,7 +29,7 @@ import pandas as pd
 from aion import AionPipeline
 
 df = pd.read_csv("https://autogluon.s3.us-west-2.amazonaws.com/datasets/timeseries/misc/AirPassengers.csv")
-pipeline = AionPipeline.from_pretrained("YOUR_HF_ORG/aion-large")  # or "large"
+pipeline = AionPipeline.from_pretrained("tablinum/aion-large")  # or "large"
 pred_df = pipeline.predict_df(
     df,
     prediction_length=36,
@@ -57,6 +59,17 @@ aion-forecast input.csv --horizon 24 --output forecast.csv --model large
 - **`TIME` (98/98):** `tiny 36.936% (+2.32%)`, `mini 37.267% (+0.72%)`, `small 37.823% (-0.20%)`, `base 38.199% (-0.52%)`, `large 38.492% (-0.02%)`
 
 > **Note:** Phase 116 `fev-bench` and `TIME` shards are currently in progress; this card will be updated with final merged 295/295 `sNaive`-anchored numbers and SHA-256 checksums once complete.
+
+
+## Model Family (`tablinum/aion-*`)
+
+| Size | Repository | GIFT-Eval (97/97, Phase 116) | WQL vs Chronos-3 | Status |
+|---|---|---:|---:|---|
+| **tiny** | [`tablinum/aion-tiny`](https://huggingface.co/tablinum/aion-tiny) | `34.535%` (**`+6.92%`**) | `+2.41%` | **PASS** |
+| **mini** | [`tablinum/aion-mini`](https://huggingface.co/tablinum/aion-mini) | `35.536%` (**`+5.76%`**) | `+2.03%` | **PASS** |
+| **small** | [`tablinum/aion-small`](https://huggingface.co/tablinum/aion-small) | `36.703%` (**`+5.16%`**) | `+1.94%` | **PASS** |
+| **base** | [`tablinum/aion-base`](https://huggingface.co/tablinum/aion-base) | `37.531%` (**`+5.42%`**) | `+2.00%` | **PASS** |
+| **large** | [`tablinum/aion-large`](https://huggingface.co/tablinum/aion-large) | `38.221%` (**`+5.29%`**) | `+1.88%` | **PASS** |
 
 ## AutoGluon-TimeSeries Integration
 ```python
