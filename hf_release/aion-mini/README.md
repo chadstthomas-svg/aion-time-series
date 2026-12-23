@@ -3,11 +3,56 @@ license: apache-2.0
 pipeline_tag: time-series-forecasting
 library_name: aion-forecast
 tags:
-  - time-series
-  - forecasting
-  - probabilistic-forecasting
-  - foundation-model
-  - zero-shot
+- time-series
+- forecasting
+- probabilistic-forecasting
+- foundation-model
+- zero-shot
+model-index:
+- name: tablinum/aion-mini
+  results:
+  - task:
+      type: time-series-forecasting
+      name: Time-Series Forecasting
+    dataset:
+      name: GIFT-Eval (97 tasks, Phase 116)
+      type: Salesforce/GiftEval
+      split: test
+    metrics:
+    - type: mase_skill
+      name: MASE Skill (%)
+      value: 35.536
+    - type: wql_skill
+      name: WQL Skill (%)
+      value: 56.016
+  - task:
+      type: time-series-forecasting
+      name: Time-Series Forecasting
+    dataset:
+      name: fev-bench (100 tasks, Phase 115B)
+      type: autogluon/fev_datasets
+      split: test
+    metrics:
+    - type: mase_skill
+      name: MASE Skill (%)
+      value: 42.595
+    - type: sql_skill
+      name: SQL Skill (%)
+      value: 52.85
+  - task:
+      type: time-series-forecasting
+      name: Time-Series Forecasting
+    dataset:
+      name: TIME (98 tasks, Phase 115B)
+      type: TIME-Benchmark
+      split: test
+    metrics:
+    - type: mase_skill
+      name: MASE Skill (%)
+      value: 37.267
+    - type: crps_skill
+      name: CRPS Skill (%)
+      value: 47.737
 ---
 
 # AION-Mini (`aion-mini`)
