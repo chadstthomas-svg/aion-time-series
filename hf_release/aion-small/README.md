@@ -1,0 +1,71 @@
+---
+license: apache-2.0
+pipeline_tag: time-series-forecasting
+library_name: aion-forecast
+tags:
+  - time-series
+  - forecasting
+  - probabilistic-forecasting
+  - foundation-model
+  - zero-shot
+---
+
+# AION-Small (`aion-small`)
+
+**Pure Apache-2.0** zero-shot probabilistic and point time-series forecasting (`small` tier) with a **Chronos-2-compatible `predict_df` API**, strict zero-leakage causality, and flat/nighttime-zero window guarding (`min_target_std=1e-6`).
+
+## 5-Line Quickstart
+
+```bash
+pip install aion-forecast
+# For optional GPU neural backbones + Polars:
+# pip install "aion-forecast[full]"
+```
+
+```python
+import pandas as pd
+from aion import AionPipeline
+
+df = pd.read_csv("https://autogluon.s3.us-west-2.amazonaws.com/datasets/timeseries/misc/AirPassengers.csv")
+pipeline = AionPipeline.from_pretrained("YOUR_HF_ORG/aion-small")  # or "small"
+pred_df = pipeline.predict_df(
+    df,
+    prediction_length=36,
+    quantile_levels=[0.1, 0.5, 0.9],
+    id_column="item_id",
+    timestamp_column="Month",
+    target="#Passengers",
+)
+```
+
+**CLI 1-liner:**
+```bash
+aion-forecast input.csv --horizon 24 --output forecast.csv --model small
+```
+
+## Verified Benchmark Snapshot (`aion-small`)
+
+### Phase 116 — `GIFT-Eval` (97/97 COMPLETE, `fb={}`, C3-card anchored)
+| Model | Strategy | MASE Skill | Rel vs Chronos-3 | WQL Skill | Rel vs Chronos-3 | Status |
+|---|---|---:|---:|---:|---:|---|
+| Chronos-3 `small` (card) | — | `34.9%` | — | `55.9%` | — | baseline |
+| **AION-small** | `S7_online_fg` | **`36.703%`** | **`+5.16%`** | **`56.982%`** | **`+1.94%`** | **PASS (`>= +5.0%`)** |
+
+### Phase 115B — Full 295-Task Baseline (Verified)
+- **`GIFT-Eval` (97/97):** `tiny 34.638% (+7.24%)`, `mini 35.399% (+5.36%)`, `small 36.573% (+4.79%)`, `base 37.624% (+5.68%)`, `large 38.105% (+4.97%)`
+- **`fev-bench` (100/100):** `tiny 41.593% (+7.20%)`, `mini 42.595% (+5.69%)`, `small 43.814% (+4.57%)`, `base 44.286% (+3.96%)`, `large 44.636% (+3.81%)`
+- **`TIME` (98/98):** `tiny 36.936% (+2.32%)`, `mini 37.267% (+0.72%)`, `small 37.823% (-0.20%)`, `base 38.199% (-0.52%)`, `large 38.492% (-0.02%)`
+
+> **Note:** Phase 116 `fev-bench` and `TIME` shards are currently in progress; this card will be updated with final merged 295/295 `sNaive`-anchored numbers and SHA-256 checksums once complete.
+
+## AutoGluon-TimeSeries Integration
+```python
+from autogluon.timeseries import TimeSeriesPredictor
+from aion.integrations import AionAutoGluonModel
+
+predictor = TimeSeriesPredictor(prediction_length=24, eval_metric="MASE")
+predictor.fit(train_data, hyperparameters={AionAutoGluonModel: {"model": "small"}})
+```
+
+## License
+Apache-2.0. Strictly causal validation (`first_origin_v1` + online expanding windows with `min_target_std=1e-6`).

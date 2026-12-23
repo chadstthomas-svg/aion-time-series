@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aion-forecast"
+version = "0.1.0"
+description = "Pure Apache-2.0 zero-shot probabilistic time-series forecasting suite with causal Empirical-Bayes stacking and a Chronos-2-compatible DataFrame API."
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+authors = [{name = "AION Time-Series Project"}]
+keywords = [
+    "time-series",
+    "forecasting",
+    "probabilistic-forecasting",
+    "foundation-model",
+    "zero-shot",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "huggingface_hub>=0.23",
+]
+
+[project.optional-dependencies]
+torch = ["torch>=2.1"]
+full = [
+    "torch>=2.1",
+    "chronos-forecasting",
+    "safetensors",
+    "scikit-learn",
+    "statsmodels",
+    "polars",
+]
+autogluon = ["autogluon.timeseries"]
+space = ["gradio", "matplotlib"]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+aion-forecast = "aion.cli:main"
+
+[project.urls]
+Repository = "https://github.com/chadstthomas-svg/aion-time-series"
+
+[tool.setuptools.packages.find]
+where = ["src"]

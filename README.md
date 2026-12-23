@@ -2,7 +2,43 @@
 
 **AION** is a 5-size (`tiny`, `mini`, `small`, `base`, `large`), **100% Pure Apache-2.0 / MIT**, **strictly causal / zero-leakage** probabilistic and point forecasting suite evaluated across all **295 official Chronos-3 benchmark tasks** (`fev-bench` 100, `GIFT-Eval` 97, `TIME` 98).
 
-> **Status (Dec 22, 2026):** Phase 115B complete (**295/295 verified**, 15/15 benchmark × size cells beat Phase 10B on both MASE and Probabilistic skill). **Phase 116** is live on 4× L40S GPUs — first completed shard (`gift97_s3`, containing `solar/10T/short`) already flipped **`small`, `base`, and `large` from FAIL to PASS (`+5.37%` to `+6.63%` relative vs Chronos-3)**!
+> **Status (Dec 23, 2026):** **Phase 116 `GIFT-Eval` (97/97) is COMPLETE — 5/5 sizes PASS `>= +5.0%` relative MASE (`+5.12%` to `+6.92%`) and beat Chronos-3 on WQL (`+1.81%` to `+2.41%`) with zero fallbacks!** Phase 115B complete (**295/295 verified**, 15/15 benchmark × size cells beat Phase 10B on both MASE and Probabilistic skill). Phase 116 `fev-bench` and `TIME` shards are finishing now.
+
+---
+
+## Quickstart (5 Lines)
+
+AION ships a zero-friction, **Chronos-2-compatible** `predict_df` API (`Pandas` & `Polars`), a CSV CLI, a drop-in **AutoGluon-TimeSeries** adapter, and proper `config.json` loading for Hugging Face Hub download tracking.
+
+```bash
+pip install aion-forecast            # CPU baseline + causal router (pure Apache-2.0)
+pip install "aion-forecast[full]"    # + PyTorch, Chronos, safetensors, Polars
+```
+
+```python
+import pandas as pd
+from aion import AionPipeline
+
+df = pd.read_csv("https://autogluon.s3.us-west-2.amazonaws.com/datasets/timeseries/misc/AirPassengers.csv")
+pipeline = AionPipeline.from_pretrained("small")  # or HF repo ID / local dir
+pred_df = pipeline.predict_df(df, prediction_length=36, quantile_levels=[0.1, 0.5, 0.9], id_column="item_id", timestamp_column="Month", target="#Passengers")
+```
+
+**CLI 1-liner:**
+```bash
+aion-forecast input.csv --horizon 24 --output forecast.csv --model small
+```
+
+**AutoGluon-TimeSeries drop-in:**
+```python
+from autogluon.timeseries import TimeSeriesPredictor
+from aion.integrations import AionAutoGluonModel
+
+predictor = TimeSeriesPredictor(prediction_length=24, eval_metric="MASE")
+predictor.fit(train_data, hyperparameters={AionAutoGluonModel: {"model": "small"}})
+```
+
+See [examples/quickstart.ipynb](examples/quickstart.ipynb) for a runnable Colab-ready notebook, [hf_release/](hf_release/) for the 5-size Hugging Face repo scaffolds + Gradio Space (`hf_release/space/app.py`).
 
 ---
 
