@@ -13,6 +13,7 @@ import pytest
 from aion import AionConfig, AionPipeline
 from aion import _ensemble as ens
 from aion.cli import main as cli_main
+from aion.router import fit_causal_eb_weights
 
 ROOT = Path(__file__).resolve().parent.parent
 SIZES = ("tiny", "mini", "small", "base", "large")
@@ -141,3 +142,40 @@ def test_shipped_ensemble_matches_benchmark_code() -> None:
     assert ours[1][:, 1].mean() > 0.3
     for a, b in zip(ens.pool_task_list_hweights(test, ours[1]), bench.pool_task_list_hweights(test, theirs[1]), strict=True):
         np.testing.assert_array_equal(a, b)
+
+
+def test_autogluon_adapter_importable() -> None:
+    from aion.integrations import AionAutoGluonModel
+
+    assert AionAutoGluonModel is not None
+
+
+def test_router_flat_window_guard() -> None:
+    # 8 flat-zero windows + 2 active windows -> n_eff=2 < min_n_eff=6 -> must fall back 100% to anchor!
+    targets = [np.zeros(12) for _ in range(8)] + [np.arange(12, dtype=np.float64), np.arange(12, dtype=np.float64) * 2.0]
+    anchor_preds = [np.full(12, 1.0) for _ in range(10)]
+    # Make challenger look artificially "perfect" on flat zeros and active windows
+    challenger_preds = [np.zeros(12) for _ in range(8)] + [np.arange(12, dtype=np.float64), np.arange(12, dtype=np.float64) * 2.0]
+    w = fit_causal_eb_weights(
+        targets,
+        {"anchor": anchor_preds, "challenger": challenger_preds},
+        anchor="anchor",
+        min_target_std=1e-6,
+        min_n_eff=6,
+    )
+    assert w["anchor"] == 1.0 and w["challenger"] == 0.0, f"Flat guard failed: {w}"
+
+    # Now with 10 genuinely active windows where challenger consistently dominates -> challenger gets weight > 0
+    active_t = [np.sin(np.linspace(0, 3, 12)) + i * 0.1 for i in range(10)]
+    bad_anchor = [t + 0.5 for t in active_t]
+    good_chall = [t + 0.05 for t in active_t]
+    w2 = fit_causal_eb_weights(
+        active_t,
+        {"anchor": bad_anchor, "challenger": good_chall},
+        anchor="anchor",
+        min_target_std=1e-6,
+        min_n_eff=6,
+        t_ens_min=1.5,
+    )
+    assert w2["challenger"] > w2["anchor"], f"Expected challenger to earn higher weight, got {w2}"
+    print(f"ROUTER_FLAT_GUARD_OK (flat={w}, active={w2})")

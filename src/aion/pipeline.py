@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import importlib.metadata
 import logging
 import warnings
 from collections import defaultdict
@@ -15,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from . import _ensemble as ens
-from .config import ANCHORS, DEFAULT_QUANTILE_LEVELS, EXPERT_SETS, VALID_SIZES, AionConfig
+from .config import ANCHORS, CHRONOS2, DEFAULT_QUANTILE_LEVELS, EXPERT_SETS, VALID_SIZES, AionConfig
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,21 @@ def _resolve_device(device_map: str) -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def _resolve_anchor(anchor: str) -> str:
+    if anchor not in ("auto", "chronos-3", "chronos-2"):
+        raise ValueError(f"Unknown anchor {anchor!r}; expected 'auto', 'chronos-3' or 'chronos-2'.")
+    major = int(importlib.metadata.version("chronos-forecasting").split(".")[0])
+    if anchor == "chronos-3" and major < 3:
+        raise ImportError("The Chronos-3 anchor needs chronos-forecasting>=3.0.")
+    if anchor == "auto":
+        if major >= 3:
+            return "chronos-3"
+        logger.warning("chronos-forecasting %d.x is installed: anchoring on Chronos-2, so every AION size "
+                       "gives the same forecast. Chronos-3 anchors need chronos-forecasting>=3.0.", major)
+        return "chronos-2"
+    return anchor
+
+
 def _interpolate_quantiles(deciles: np.ndarray, levels: Sequence[float]) -> np.ndarray:
     """Map ``(H, 9)`` decile forecasts to the requested levels, all within [0.1, 0.9]."""
     return np.stack([np.interp(levels, ens.DECILES, row) for row in deciles.astype(np.float64)])
@@ -132,6 +148,9 @@ class AionPipeline:
     ``experts`` is ``"core"`` (Chronos-2 and two statistical models), ``"full"`` (every expert from
     the published benchmark; needs ``pip install "aion-forecast[full]"``), ``"anchor"``, or a list.
 
+    ``anchor`` is ``"auto"``, ``"chronos-3"`` or ``"chronos-2"``. ``"auto"`` picks Chronos-3 when
+    chronos-forecasting 3.x is installed, else Chronos-2 with a warning. AutoGluon needs 2.x.
+
     Example:
         >>> from aion import AionPipeline
         >>> pipeline = AionPipeline.from_pretrained("small")
@@ -145,6 +164,7 @@ class AionPipeline:
         device_map: str = "auto",
         experts: str | Sequence[str] = "core",
         cross_learning: bool = False,
+        anchor: str = "auto",
     ) -> None:
         self.config = config
         self.device = _resolve_device(device_map)
@@ -160,13 +180,18 @@ class AionPipeline:
         unknown = [n for n in names if n not in _FAMILIES and n not in _LARGE_SUB_GATES]
         if unknown:
             raise ValueError(f"Unknown experts {unknown}; expected names from {sorted(_FAMILIES)}.")
+        self.anchor = _resolve_anchor(anchor)
+        if self.anchor == "chronos-2":
+            if cross_learning:
+                raise ValueError("cross_learning needs the Chronos-3 anchor.")
+            names = [n for n in names if n != "C2_raw" and n not in _LARGE_SUB_GATES]
         self.experts: list[str] = names
-        self.anchor_name = f"C3_{config.size}"
+        self.anchor_name = f"C3_{config.size}" if self.anchor == "chronos-3" else "C2_raw"
         self.active_experts: list[str] = [self.anchor_name, *names]
         #: Mean weight per expert for each frequency group of the latest call.
         self.last_weights: list[dict[str, float]] = []
-        self._anchor = self._load_chronos3(config.size)
         self._check_expert_imports()
+        self._anchor = self._load_chronos3(config.size) if self.anchor == "chronos-3" else self._load_chronos2()
 
     @classmethod
     def from_pretrained(
@@ -176,6 +201,7 @@ class AionPipeline:
         device_map: str = "auto",
         experts: str | Sequence[str] = "core",
         cross_learning: bool = False,
+        anchor: str = "auto",
         revision: str | None = None,
         token: str | bool | None = None,
         cache_dir: str | Path | None = None,
@@ -184,7 +210,7 @@ class AionPipeline:
         config = AionConfig.from_pretrained(
             pretrained_model_name_or_path, revision=revision, token=token, cache_dir=cache_dir
         )
-        return cls(config, device_map=device_map, experts=experts, cross_learning=cross_learning)
+        return cls(config, device_map=device_map, experts=experts, cross_learning=cross_learning, anchor=anchor)
 
     # ---- experts -------------------------------------------------------------------------------
 
@@ -192,6 +218,22 @@ class AionPipeline:
         from chronos import BaseChronosPipeline
 
         return BaseChronosPipeline.from_pretrained(ANCHORS[size], device_map=self.device)
+
+    def _load_chronos2(self) -> Any:
+        from . import _experts
+
+        # Same wrapper as the Chronos-2 expert, on the config's Chronos-2 checkpoint.
+        return _experts.build_c2_array_predictor(
+            defaultdict(int), device=self.device, model_id=self.config.hf_backbone or CHRONOS2
+        )[1]
+
+    def _predict_anchor(self, items: Items, horizon: int, freq: str | None) -> Items:
+        if self.anchor == "chronos-3":
+            return self._predict_chronos3(self._anchor, items, horizon, freq)
+        period = ens.freq_to_period(freq or "")
+        # Only used for a series Chronos-2 cannot score (no finite values left in its context).
+        backup = [np.stack([ens.forecast_1d_damped_theta(c, horizon, period) for c in a[:, -ens.STAT_MAX_LEN :]]) for a in items]
+        return self._anchor(items, horizon, backup, period)
 
     def _check_expert_imports(self) -> None:
         """Fail at load time, not mid-forecast, when an expert's library is missing."""
@@ -273,17 +315,17 @@ class AionPipeline:
     def _forecast_group(self, items: Items, horizon: int, freq: str | None) -> tuple[Items, dict[str, float]]:
         """Forecast series that share a frequency, returning ``(C, H, 9)`` deciles and mean weights."""
         ref = self.anchor_name
-        test = {ref: self._predict_chronos3(self._anchor, items, horizon, freq)}
+        test = {ref: self._predict_anchor(items, horizon, freq)}
         fold = ens.build_multi_window_val_fold([(items, horizon)], freq or "")
         rcfg = self.config.router
         min_n_eff = int(rcfg.get("min_n_eff", 6))
         if not self.experts or min(fold["n_val"], fold["n_items_orig"]) < min_n_eff:
             if self.experts:
-                logger.info("Fewer than %d usable series: returning the Chronos-3 anchor forecast.", min_n_eff)
+                logger.info("Fewer than %d usable series: returning the %s anchor forecast.", min_n_eff, self.anchor)
             return test[ref], {ref: 1.0}
 
         h_val, period = int(fold["H_val"]), int(fold["period"])
-        val = {ref: self._predict_chronos3(self._anchor, fold["ctx"], h_val, freq)}
+        val = {ref: self._predict_anchor(fold["ctx"], h_val, freq)}
         use_t0_sym = ens.safe_needs_differencing(freq)
         for names, load in self._expert_groups(freq):
             # Models are loaded one at a time so the full pool fits on a single GPU.
@@ -303,7 +345,8 @@ class AionPipeline:
         names = list(test)
         families: dict[str, list[str]] = {}
         for name in names:
-            families.setdefault(_FAMILIES.get(name, "C3"), []).append(name)
+            # The fitting code calls the anchor's family "C3", whichever model is the anchor.
+            families.setdefault("C3" if name == ref else _FAMILIES.get(name, "C3"), []).append(name)
         errors = {n: ens.compute_val_mase(fold["ctx"], fold["y_true"], val[n], period) for n in names}
         gates = {n: g for n, g in _LARGE_SUB_GATES.items() if n in names} or None
         _, weights, _, info = ens.fit_s7_eb_v2(

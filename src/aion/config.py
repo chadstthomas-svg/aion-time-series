@@ -12,6 +12,7 @@ VALID_SIZES: tuple[str, ...] = ("tiny", "mini", "small", "base", "large")
 DEFAULT_HF_ORG: str = "tablinum"
 
 ANCHORS: dict[str, str] = {size: f"amazon/chronos-3-{size}" for size in VALID_SIZES}
+CHRONOS2: str = "amazon/chronos-2"
 EXPERT_SETS: dict[str, tuple[str, ...]] = {
     "anchor": (),
     "core": ("C2_raw", "STAT_ridge_fourier", "STAT_damped_theta"),
@@ -20,6 +21,9 @@ EXPERT_SETS: dict[str, tuple[str, ...]] = {
         "STAT_ridge_fourier", "STAT_damped_theta", "T0_gamma_sym", "C2_raw", "TX2_gift", "PTFM_r1",
     ),
 }
+
+
+DEFAULT_EXPERTS_BY_SIZE: dict[str, list[str]] = {size: list(EXPERT_SETS["full"]) for size in VALID_SIZES}
 
 
 def default_router_config() -> dict[str, Any]:
@@ -54,6 +58,7 @@ class AionConfig:
     router: dict[str, Any] = field(default_factory=default_router_config)
     anchor: str | None = None
     experts: list[str] = field(default_factory=lambda: list(EXPERT_SETS["full"]))
+    hf_backbone: str | None = CHRONOS2  # anchor when only chronos-forecasting 2.x is installed (AutoGluon)
     schema_version: str = "1.0"
 
     def __post_init__(self) -> None:

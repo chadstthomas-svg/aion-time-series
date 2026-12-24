@@ -28,7 +28,7 @@ if "tsfm_forecast" not in sys.modules:
     sys.modules["tsfm_forecast"] = types.ModuleType("tsfm_forecast")
     sys.modules["tsfm_forecast.local_covariance"] = cov
 
-P115_DIR = Path(__file__).resolve().parent.parent / "benchmarks" / "phase116"
+P115_DIR = Path(__file__).resolve().parent.parent / "src" / "aion"
 sys.path.insert(0, str(P115_DIR))
 
 from p115_common import (

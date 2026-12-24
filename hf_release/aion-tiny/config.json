@@ -38,5 +38,6 @@
     "PTFM_r1"
   ],
   "schema_version": "1.0",
-  "anchor": "amazon/chronos-3-tiny"
+  "anchor": "amazon/chronos-3-tiny",
+  "hf_backbone": "amazon/chronos-2"
 }

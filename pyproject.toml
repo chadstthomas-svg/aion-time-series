@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aion-forecast"
 version = "0.1.0"
-description = "Zero-shot probabilistic time-series forecasting: a causal ensemble that anchors on Chronos-3 and adds open experts only where they beat it on held-out history."
+description = "Pure Apache-2.0 zero-shot probabilistic time-series forecasting suite with causal Empirical-Bayes stacking and a Chronos-2-compatible DataFrame API."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -32,17 +32,25 @@ dependencies = [
     "numpy>=2.0",
     "pandas>=2.2.2",
     "huggingface_hub>=0.23",
-    "chronos-forecasting>=3.0",
+    # 3.x runs the Chronos-3 anchor; AutoGluon pins 2.x, where AION anchors on Chronos-2.
+    "chronos-forecasting>=2.3.1",
 ]
 
 [project.optional-dependencies]
+torch = ["torch>=2.1"]
 full = [
+    "torch>=2.1",
     "tfc-t0[torch]>=0.6.1; python_version >= '3.11'",
     "tirex-2>=0.5; python_version >= '3.11'",
     "timesfm[torch]>=3.0",
     "granite-tsfm>=0.3.12; python_version >= '3.11' and python_version < '3.14'",
     "toto-2>=2.0; python_version >= '3.12'",
+    "safetensors",
+    "scikit-learn",
+    "statsmodels",
+    "polars",
 ]
+autogluon = ["autogluon.timeseries>=1.5"]
 polars = ["polars"]
 space = ["gradio", "matplotlib"]
 dev = ["pytest", "ruff"]
@@ -53,6 +61,7 @@ aion-forecast = "aion.cli:main"
 [project.urls]
 Homepage = "https://huggingface.co/spaces/tablinum/aion-forecast"
 Models = "https://huggingface.co/collections/tablinum/aion-time-series-forecasting-suite-preview-6b2c0672b27707e57925f280"
+Repository = "https://github.com/chadstthomas-svg/aion-time-series"
 
 [tool.setuptools.packages.find]
 where = ["src"]
