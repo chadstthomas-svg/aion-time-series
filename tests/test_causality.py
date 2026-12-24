@@ -22,7 +22,13 @@ if "score_attention_publisher" not in sys.modules:
     stub.needs_differencing = lambda freq: False
     sys.modules["score_attention_publisher"] = stub
 
-P115_DIR = Path(__file__).resolve().parent.parent / "src" / "aion"
+if "tsfm_forecast" not in sys.modules:
+    cov = types.ModuleType("tsfm_forecast.local_covariance")
+    cov.conditional = None
+    sys.modules["tsfm_forecast"] = types.ModuleType("tsfm_forecast")
+    sys.modules["tsfm_forecast.local_covariance"] = cov
+
+P115_DIR = Path(__file__).resolve().parent.parent / "benchmarks" / "phase116"
 sys.path.insert(0, str(P115_DIR))
 
 from p115_common import (

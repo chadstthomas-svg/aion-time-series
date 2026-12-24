@@ -26,9 +26,17 @@
     "max_online_items": 256
   },
   "experts": [
-    "seasonal_naive_damped",
-    "chronos_large_anchor"
+    "T0_gamma_nosym",
+    "FS_flowstate_18M",
+    "FM25_timesfm25",
+    "TT_toto2_2p5B",
+    "STAT_ridge_fourier",
+    "STAT_damped_theta",
+    "T0_gamma_sym",
+    "C2_raw",
+    "TX2_gift",
+    "PTFM_r1"
   ],
-  "hf_backbone": "amazon/chronos-2",
-  "schema_version": "1.0"
+  "schema_version": "1.0",
+  "anchor": "amazon/chronos-3-large"
 }

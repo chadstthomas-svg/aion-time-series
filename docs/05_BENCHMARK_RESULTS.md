@@ -60,7 +60,7 @@ Contains the notorious `solar/10T/short` outlier. Flat/nighttime-zero completed-
 
 ## 4. Standalone `AION-Phase-106-Independent` (24.8M, Zero Chronos) — 285/295 Official Tasks
 
-Evaluated standalone via [src/aion/workers/p115_aion106_295_worker.py](../src/aion/workers/p115_aion106_295_worker.py) using pinned `score_task.{fev_score,gift_score,time_score}` with `calendar_period`:
+Evaluated standalone via [benchmarks/phase116/workers/p115_aion106_295_worker.py](../benchmarks/phase116/workers/p115_aion106_295_worker.py) using pinned `score_task.{fev_score,gift_score,time_score}` with `calendar_period`:
 
 | Benchmark | Matched | `Aion106` MASE | `C3-Tiny` MASE | MASE Gap | `Aion106` Prob | `C3-Tiny` Prob | Prob Gap | Wins |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

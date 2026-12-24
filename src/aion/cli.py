@@ -25,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--freq", default=None, help="Optional pandas frequency string (auto-inferred if omitted).")
     parser.add_argument("--quantiles", default="0.1,0.5,0.9", help="Comma-separated quantile levels.")
     parser.add_argument("--device-map", default="auto", help="Device map passed to AionPipeline.")
+    parser.add_argument("--experts", default="core", choices=("anchor", "core", "full"), help="Expert pool.")
     return parser
 
 
@@ -33,7 +34,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     q_levels = tuple(float(tok.strip()) for tok in args.quantiles.split(",") if tok.strip())
     df = pd.read_csv(args.input)
-    pipeline = AionPipeline.from_pretrained(args.model, device_map=args.device_map)
+    pipeline = AionPipeline.from_pretrained(args.model, device_map=args.device_map, experts=args.experts)
     pred = pipeline.predict_df(
         df,
         prediction_length=args.horizon,

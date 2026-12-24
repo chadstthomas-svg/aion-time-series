@@ -11,12 +11,14 @@ DEFAULT_QUANTILE_LEVELS: tuple[float, ...] = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7,
 VALID_SIZES: tuple[str, ...] = ("tiny", "mini", "small", "base", "large")
 DEFAULT_HF_ORG: str = "tablinum"
 
-DEFAULT_EXPERTS_BY_SIZE: dict[str, list[str]] = {
-    "tiny": ["seasonal_naive_damped", "chronos_tiny_anchor"],
-    "mini": ["seasonal_naive_damped", "chronos_mini_anchor"],
-    "small": ["seasonal_naive_damped", "chronos_small_anchor"],
-    "base": ["seasonal_naive_damped", "chronos_base_anchor"],
-    "large": ["seasonal_naive_damped", "chronos_large_anchor"],
+ANCHORS: dict[str, str] = {size: f"amazon/chronos-3-{size}" for size in VALID_SIZES}
+EXPERT_SETS: dict[str, tuple[str, ...]] = {
+    "anchor": (),
+    "core": ("C2_raw", "STAT_ridge_fourier", "STAT_damped_theta"),
+    "full": (
+        "T0_gamma_nosym", "FS_flowstate_18M", "FM25_timesfm25", "TT_toto2_2p5B",
+        "STAT_ridge_fourier", "STAT_damped_theta", "T0_gamma_sym", "C2_raw", "TX2_gift", "PTFM_r1",
+    ),
 }
 
 
@@ -50,8 +52,8 @@ class AionConfig:
     mode: str = "balanced"
     quantile_levels: tuple[float, ...] = DEFAULT_QUANTILE_LEVELS
     router: dict[str, Any] = field(default_factory=default_router_config)
-    experts: list[str] = field(default_factory=lambda: list(DEFAULT_EXPERTS_BY_SIZE["small"]))
-    hf_backbone: str | None = None
+    anchor: str | None = None
+    experts: list[str] = field(default_factory=lambda: list(EXPERT_SETS["full"]))
     schema_version: str = "1.0"
 
     def __post_init__(self) -> None:
@@ -59,8 +61,8 @@ class AionConfig:
         if self.size not in VALID_SIZES:
             raise ValueError(f"Unsupported AION size {self.size!r}; expected one of {VALID_SIZES}.")
         self.quantile_levels = tuple(float(q) for q in self.quantile_levels)
-        if not self.experts:
-            self.experts = list(DEFAULT_EXPERTS_BY_SIZE[self.size])
+        # Configs published before 0.1.0 named Chronos-2 for every size; the size decides the anchor.
+        self.anchor = ANCHORS[self.size]
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -78,7 +80,7 @@ class AionConfig:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "AionConfig":
         allowed = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
-        filtered = {k: v for k, v in data.items() if k in allowed}
+        filtered = {k: v for k, v in data.items() if k in allowed and k != "anchor"}
         if "quantile_levels" in filtered:
             filtered["quantile_levels"] = tuple(float(q) for q in filtered["quantile_levels"])
         return cls(**filtered)
@@ -122,10 +124,7 @@ class AionConfig:
                 )
                 return cls.from_dict(json.loads(Path(cfg_path).read_text(encoding="utf-8")))
             except Exception:
-                return cls(
-                    size=sz,
-                    experts=list(DEFAULT_EXPERTS_BY_SIZE[sz]),
-                )
+                return cls(size=sz)
 
         from huggingface_hub import hf_hub_download
 
