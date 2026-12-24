@@ -9,6 +9,7 @@ from typing import Any
 
 DEFAULT_QUANTILE_LEVELS: tuple[float, ...] = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 VALID_SIZES: tuple[str, ...] = ("tiny", "mini", "small", "base", "large")
+DEFAULT_HF_ORG: str = "tablinum"
 
 DEFAULT_EXPERTS_BY_SIZE: dict[str, list[str]] = {
     "tiny": ["seasonal_naive_damped", "chronos_tiny_anchor"],
@@ -90,11 +91,14 @@ class AionConfig:
         revision: str | None = None,
         token: str | bool | None = None,
         cache_dir: str | Path | None = None,
+        local_files_only: bool = False,
     ) -> "AionConfig":
         """Load an ``AionConfig`` from a local path, size alias, or Hugging Face repo ID.
 
-        Remote repo IDs always fetch ``config.json`` via ``huggingface_hub.hf_hub_download``
-        so every load is registered cleanly by the Hugging Face Hub download counter.
+        Remote repo IDs — and short size aliases (resolved to ``tablinum/aion-<size>``) —
+        fetch ``config.json`` via ``huggingface_hub.hf_hub_download`` so every load is
+        registered cleanly by the Hugging Face Hub download counter. If a short alias is
+        loaded offline or cannot reach the Hub, it falls back gracefully to built-in defaults.
         """
         raw = str(pretrained_model_name_or_path)
         local = Path(raw)
@@ -105,10 +109,23 @@ class AionConfig:
 
         if raw.lower() in VALID_SIZES:
             sz = raw.lower()
-            return cls(
-                size=sz,
-                experts=list(DEFAULT_EXPERTS_BY_SIZE[sz]),
-            )
+            try:
+                from huggingface_hub import hf_hub_download
+
+                cfg_path = hf_hub_download(
+                    repo_id=f"{DEFAULT_HF_ORG}/aion-{sz}",
+                    filename="config.json",
+                    revision=revision,
+                    token=token,
+                    cache_dir=str(cache_dir) if cache_dir is not None else None,
+                    local_files_only=local_files_only,
+                )
+                return cls.from_dict(json.loads(Path(cfg_path).read_text(encoding="utf-8")))
+            except Exception:
+                return cls(
+                    size=sz,
+                    experts=list(DEFAULT_EXPERTS_BY_SIZE[sz]),
+                )
 
         from huggingface_hub import hf_hub_download
 
@@ -118,5 +135,6 @@ class AionConfig:
             revision=revision,
             token=token,
             cache_dir=str(cache_dir) if cache_dir is not None else None,
+            local_files_only=local_files_only,
         )
         return cls.from_dict(json.loads(Path(cfg_path).read_text(encoding="utf-8")))

@@ -27,3 +27,8 @@ venv/
 p115b_shards/
 p116_shards/
 .DS_Store
+
+# Packaging / build artifacts
+dist/
+build/
+*.egg-info/
