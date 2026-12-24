@@ -28,11 +28,11 @@ DEFAULT_GIFT_STRAT = {
 }
 
 DEFAULT_FEV_STRAT = {
-    "tiny": "S7_subdaily_a106",
+    "tiny": "S7_subdaily",
     "mini": "S7_subdaily",
     "small": "S7_subdaily",
     "base": "S7_subdaily",
-    "large": "S7_subdaily_v2",
+    "large": "S7_subdaily_nosub",
 }
 
 

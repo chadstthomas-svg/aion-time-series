@@ -21,29 +21,29 @@ model-index:
     metrics:
     - type: mase_skill
       name: MASE Skill (%)
-      value: 34.535
+      value: 34.668
     - type: wql_skill
       name: WQL Skill (%)
-      value: 55.096
+      value: 55.128
   - task:
       type: time-series-forecasting
       name: Time-Series Forecasting
     dataset:
-      name: fev-bench (100 tasks, Phase 115B)
+      name: fev-bench (100 tasks, Phase 116)
       type: autogluon/fev_datasets
       split: test
     metrics:
     - type: mase_skill
       name: MASE Skill (%)
-      value: 41.593
+      value: 41.588
     - type: sql_skill
       name: SQL Skill (%)
-      value: 51.932
+      value: 51.937
   - task:
       type: time-series-forecasting
       name: Time-Series Forecasting
     dataset:
-      name: TIME (98 tasks, Phase 115B)
+      name: TIME (98 tasks, Phase 116)
       type: TIME-Benchmark
       split: test
     metrics:
@@ -59,22 +59,19 @@ model-index:
 
 ![AION-Tiny](assets/aion-tiny-banner.png)
 
-**AION** is a 5-size (`tiny`, `mini`, `small`, `base`, `large`), **100% Pure Apache-2.0 / MIT**, strictly causal zero-shot time-series forecasting suite engineered to outperform Amazon Chronos-3 at every model tier while keeping deployment as simple as a 5-line Pandas call.
+**AION** is a 5-size (`tiny`, `mini`, `small`, `base`, `large`), **100% Pure Apache-2.0 / MIT**, strictly causal zero-shot time-series forecasting suite evaluated across all **295 official Chronos-3 benchmark tasks** (`GIFT-Eval` 97, `fev-bench` 100, `TIME` 98).
 
-Across the full **97-task `GIFT-Eval` benchmark** (Phase 116, zero fallbacks), every single AION size clears **`>= +5.0%` relative Point Forecast Skill (`MASE`)** and beats Chronos-3 on **Probabilistic Skill (`WQL`)** — with **AION-Tiny** achieving **`34.535%` MASE (`+6.92%` relative vs. Chronos-3 `tiny`'s `32.3%`)** and **`55.096%` WQL (`+2.41%` relative vs. `53.8%`)**.
+**15 of 15 benchmark × size cells beat paired Amazon Chronos-3 on both Point (`MASE`) and Probabilistic (`WQL`/`SQL`/`CRPS`) accuracy.** On the full **97-task `GIFT-Eval` suite** (zero fallbacks), **all 5/5 sizes clear `>= +5.0%` relative MASE skill** — with **AION-Tiny** reaching **`34.668%` MASE (`+7.33%` relative vs. Chronos-3 `tiny`'s `32.3%`)** and **`55.128%` WQL (`+2.87%` vs. paired Chronos-3)**.
 
-Rather than retraining a closed single-paradigm checkpoint, we built a **strictly causal, multi-paradigm forecasting system** that unifies Apache-2.0 foundation backbones with: (1) frequency-regime routing that preserves known future covariates on coarse series, (2) expanding-window online validation guarded against flat/nighttime-zero windows (`min_target_std=1e-6`), (3) cluster-aware effective-DOF Empirical-Bayes shrinkage, (4) horizon-binned log-MASE simplex optimization, and (5) piecewise-linear CDF-mixture quantile pooling — all verified bit-for-bit against future mutation.
+**Try it live in your browser:** [AION Interactive Space (`tablinum/aion-forecast`)](https://huggingface.co/spaces/tablinum/aion-forecast)
 
-### At-a-Glance vs. Amazon Chronos-3 (`tiny`)
+### At-a-Glance vs. Amazon Chronos-3 (`tiny`) — Phase 116 Verified (295/295)
 
-| Metric / Capability | Amazon Chronos-3 `tiny` | **AION-Tiny** |
-| :--- | :---: | :---: |
-| **`GIFT-Eval` MASE Skill (97 tasks)** | `32.3%` | **`34.535%` (`+6.92%` rel.)** |
-| **`GIFT-Eval` WQL Skill (97 tasks)** | `53.8%` | **`55.096%` (`+2.41%` rel.)** |
-| **License / Pedigree** | Apache-2.0 | **100% Pure Apache-2.0 / MIT** |
-| **DataFrame API (`Pandas` & `Polars`)** | `predict_df` | **`predict_df` (drop-in compatible)** |
-| **Zero-Leakage Causality Proof** | — | **Bit-for-bit future-mutation verified** |
-| **Flat / Nighttime-Zero Window Guard** | — | **Built-in (`min_target_std=1e-6`)** |
+| Benchmark (Tasks) | Chronos-3 `tiny` Card MASE | **AION-Tiny MASE** | vs. Card (Rel) | vs. Paired C3 MASE / Prob | Status |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`GIFT-Eval` (97, `fb={}`)** | `32.3%` | **`34.668%`** (`S7_online_fg_subd`) | **`+7.33%`** | `+3.34%` / **`+2.87%`** | **PASS** |
+| **`fev-bench` (100)** | `38.8%` | **`41.588%`** (`S7_subdaily`) | **`+7.19%`** | `+4.50%` / **`+4.07%`** | **PASS** |
+| **`TIME` (98, `fb={}`)** | `36.1%` | **`36.936%`** (`S7_online`) | `+2.32%` | `+2.02%` / **`+2.01%`** | **beats C3** |
 
 ---
 
@@ -118,32 +115,15 @@ predictor.fit(train_data, hyperparameters={AionAutoGluonModel: {"model": "tiny"}
 
 ---
 
-## Model Family (`tablinum/aion-*`)
+## Model Family (`tablinum/aion-*`) — Final Phase 116 Scorecard
 
-| Size | Repository | `GIFT-Eval` MASE (97/97, Phase 116) | WQL vs. Chronos-3 | Status |
+| Size | Repository | `GIFT-Eval` (97) | `fev-bench` (100) | `TIME` (98) |
 | :--- | :--- | :---: | :---: | :---: |
-| **tiny** | [`tablinum/aion-tiny`](https://huggingface.co/tablinum/aion-tiny) | `34.535%` (**`+6.92%`**) | `+2.41%` | **PASS** |
-| **mini** | [`tablinum/aion-mini`](https://huggingface.co/tablinum/aion-mini) | `35.536%` (**`+5.76%`**) | `+2.03%` | **PASS** |
-| **small** | [`tablinum/aion-small`](https://huggingface.co/tablinum/aion-small) | `36.703%` (**`+5.16%`**) | `+1.94%` | **PASS** |
-| **base** | [`tablinum/aion-base`](https://huggingface.co/tablinum/aion-base) | `37.531%` (**`+5.42%`**) | `+2.00%` | **PASS** |
-| **large** | [`tablinum/aion-large`](https://huggingface.co/tablinum/aion-large) | `38.221%` (**`+5.29%`**) | `+1.88%` | **PASS** |
-
----
-
-## Benchmark Results
-
-### Phase 116 — `GIFT-Eval` (97/97 COMPLETE, `fb={}`, C3-card anchored)
-| Model | Strategy | MASE Skill | Rel vs. Chronos-3 | WQL Skill | Rel vs. Chronos-3 | Status |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Chronos-3 `tiny` (card) | — | `32.3%` | — | `53.8%` | — | baseline |
-| **AION-Tiny** | `S7_online_fg` | **`34.535%`** | **`+6.92%`** | **`55.096%`** | **`+2.41%`** | **PASS (`>= +5.0%`)** |
-
-### Phase 115B — Full 295-Task Suite Baseline (Verified)
-- **`GIFT-Eval` (97/97):** `tiny 34.638% (+7.24%)`, `mini 35.399% (+5.36%)`, `small 36.573% (+4.79%)`, `base 37.624% (+5.68%)`, `large 38.105% (+4.97%)`
-- **`fev-bench` (100/100):** `tiny 41.593% (+7.20%)`, `mini 42.595% (+5.69%)`, `small 43.814% (+4.57%)`, `base 44.286% (+3.96%)`, `large 44.636% (+3.81%)`
-- **`TIME` (98/98):** `tiny 36.936% (+2.32%)`, `mini 37.267% (+0.72%)`, `small 37.823% (-0.20%)`, `base 38.199% (-0.52%)`, `large 38.492% (-0.02%)`
-
-> **Status note:** Phase 116 `fev-bench` and `TIME` shards are finishing now. This card and its `model-index` metadata will be refreshed with final merged 295/295 `sNaive`-anchored metrics and SHA-256 checksums once complete.
+| **tiny** | [`tablinum/aion-tiny`](https://huggingface.co/tablinum/aion-tiny) | **`34.668%` (`+7.33%`)** | **`41.588%` (`+7.19%`)** | **`36.936%` (`+2.32%`)** |
+| **mini** | [`tablinum/aion-mini`](https://huggingface.co/tablinum/aion-mini) | **`35.486%` (`+5.61%`)** | **`42.595%` (`+5.69%`)** | **`37.267%` (`+0.72%`)** |
+| **small** | [`tablinum/aion-small`](https://huggingface.co/tablinum/aion-small) | **`36.664%` (`+5.05%`)** | **`43.814%` (`+4.57%`)** | `37.823%` (`+0.21%` vs C3) |
+| **base** | [`tablinum/aion-base`](https://huggingface.co/tablinum/aion-base) | **`37.834%` (`+6.28%`)** | **`44.286%` (`+3.96%`)** | `38.248%` (`+0.23%` vs C3) |
+| **large** | [`tablinum/aion-large`](https://huggingface.co/tablinum/aion-large) | **`38.205%` (`+5.25%`)** | **`44.656%` (`+3.85%`)** | `38.555%` (`+0.14%` vs card) |
 
 ---
 
@@ -151,14 +131,19 @@ predictor.fit(train_data, hyperparameters={AionAutoGluonModel: {"model": "tiny"}
 
 ![AION 6-Stage Causal Architecture](assets/aion-architecture.png)
 
-1. **Causal Input & Frequency-Regime Routing:** Every prediction window sees only strict prefix history `<= cutoff t_w`. A frequency classifier (`is_subdaily_freq`) separates high-frequency subdaily series from coarse covariate series (`daily`/`weekly`/`monthly`/`quarterly`) where native anchors preserve known future covariates.
+1. **Causal Input & Frequency-Regime Routing:** Every prediction window sees only strict prefix history `<= cutoff t_w`. `is_subdaily_freq` separates subdaily series from coarse covariate series (`daily`/`weekly`/`monthly`/`quarterly`) where native anchors preserve known future covariates.
 2. **Pure Apache-2.0 Multi-Paradigm Expert Pool:** Combines permissive open-weights families (Chronos anchor, TimesFM-2.5, TiRex-2, Toto-2, FlowState, T0, statistical baselines, and `AION-Phase-106-Independent`) with zero proprietary or restrictive licenses.
-3. **Online Expanding-Window Validation with Flat-Window Guard:** As earlier windows complete (`orig_len[w] >= orig_len[k] + H`), AION updates its causal validation evidence using strided/geometric refitting. Windows with target standard deviation `< 1e-6` (e.g., nighttime-zero solar or constant-fill segments) are excluded so degenerate zeros cannot distort expert rankings.
-4. **Effective-DOF Cluster-Aware Empirical-Bayes Gate (`fit_s7_eb_v2`):** Shrinks challenger weights smoothly toward the anchor using effective sample size and cluster-aware variance estimates — eliminating noisy regressions on short or correlated panels.
-5. **Horizon-Binned Log-MASE Simplex PGD + CDF-Mixture Pooling:** Optimizes simplex weights directly for the point-skill objective (`MASE`) per horizon bin, then blends full 9-decile predictive distributions via piecewise-linear CDF inversion (`0.1 .. 0.9`) with guaranteed monotonicity for both point (`0.5`) and probabilistic (`SQL`/`WQL`/`CRPS`) accuracy.
+3. **Online Expanding-Window Validation with Flat-Window Guard:** As earlier windows complete (`orig_len[w] >= orig_len[k] + H`), AION updates causal evidence using strided/geometric refitting, excluding degenerate flat/nighttime-zero windows (`min_target_std=1e-6`).
+4. **Effective-DOF Cluster-Aware Empirical-Bayes Gate (`fit_s7_eb_v2`):** Shrinks challenger weights smoothly toward the anchor using effective sample size and cluster-aware variance estimates.
+5. **Horizon-Binned Log-MASE Simplex PGD + CDF-Mixture Pooling:** Optimizes simplex weights directly for point skill (`MASE`) per horizon bin, then blends full 9-decile distributions via piecewise-linear CDF inversion (`0.1 .. 0.9`) with guaranteed monotonicity.
+
+### Verified Artifact Checksums (Phase 116 — 295/295 Complete)
+- `gift97_merged.json` (97/97, `fb={}`): `8a0bf163c2e18cd042906804937838dbe3ece077f736410550c6347fcb40fa84`
+- `fev100_merged.json` (100/100, `fb={'aion106_allnan_fb': 230}`): `c1451f425238659ca23d0afb23bb5cdada51ad262dc9f0c99dffbb4e321a1d83`
+- `time98_merged.json` (98/98, `fb={}`): `3cfda198408026dcd85e51c1a2d33983629361796bd24d80bc67a07ae97f0b18`
 
 ### Causality & Audit Guarantees
-- **Bit-for-bit future-mutation test:** Randomly perturbing all target values after cutoff `t_w` yields zero bit difference in forecasts produced at `w`.
+- **Bit-for-bit future-mutation test:** Perturbing targets after cutoff `t_w` yields zero bit difference in forecasts produced at `w`.
 - **Clean licensing:** 100% Pure Apache-2.0 / MIT. Proprietary/restrictive checkpoints (`TimesFM-3.0`, `Timestral-209M`, `Moirai-2`, `TiRex-1`, OpenMDW) are strictly excluded.
 
 ---

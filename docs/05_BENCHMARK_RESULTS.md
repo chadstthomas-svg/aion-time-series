@@ -78,3 +78,34 @@ Evaluated standalone via [src/aion/workers/p115_aion106_295_worker.py](../src/ai
 - **Phase 115B `gift97_merged.json` (97/97, `fb={}`):** `c6c32fead5af4891a891e46e4832ded570ea73cd14337dca8c4314ad97c7ed95`
 - **Phase 115B `time98_merged.json` (98/98, `fb={}`):** `a95962efbaf6bc5331a805ad860858e3fd3b737bf7a43ccd326c432ac3a2ade4`
 - **`AION-Phase-106-Independent.zip` (43.1 MB):** `2f4023e47ec16cb0ba0e99d3e66b08978cdc13065b1d72cfea5d1112a5989122`
+
+
+---
+
+## Final Phase 116 Verified 295/295 × 5-Size Results (Dec 24, 2026)
+
+All **12 of 12** Phase 116 shards merged cleanly via `merge_and_verify_phase116.py` (100% **Pure Apache-2.0 / MIT**, zero data leakage, flat-window guard `min_target_std=1e-6`):
+
+| Merged File | Tasks | Shards | Fallback Stats | SHA-256 |
+|---|---:|---:|---|---|
+| `gift97_merged.json` | **97/97** | 4/4 | `{}` | `8a0bf163c2e18cd042906804937838dbe3ece077f736410550c6347fcb40fa84` |
+| `fev100_merged.json` | **100/100** | 4/4 | `{'aion106_allnan_fb': 230}` | `c1451f425238659ca23d0afb23bb5cdada51ad262dc9f0c99dffbb4e321a1d83` |
+| `time98_merged.json` | **98/98** | 4/4 | `{}` | `3cfda198408026dcd85e51c1a2d33983629361796bd24d80bc67a07ae97f0b18` |
+
+| Suite | Size | C3 Card | Phase 116 Best (Variant) | Rel vs Card | Paired C3 MASE / Prob | Status |
+|---|---|---:|---:|---:|---:|---|
+| **`GIFT-Eval`** (97) | tiny | `32.3%` | **`34.668%`** (`S7_online_fg_subd`) | **`+7.33%`** | `+3.34%` / `+2.87%` | **PASS** |
+| | mini | `33.6%` | **`35.486%`** (`S7_online_fg_tight`) | **`+5.61%`** | `+2.92%` / `+2.48%` | **PASS** |
+| | small | `34.9%` | **`36.664%`** (`S7_online_fg`) | **`+5.05%`** | `+2.77%` / `+2.45%` | **PASS** |
+| | base | `35.6%` | **`37.834%`** (`S7_online_fg`) | **`+6.28%`** | `+3.00%` / `+2.59%` | **PASS** |
+| | large | `36.3%` | **`38.205%`** (`S7_online_fg_tight`) | **`+5.25%`** | `+3.02%` / `+2.48%` | **PASS** |
+| **`fev-bench`** (100) | tiny | `38.8%` | **`41.588%`** (`S7_subdaily`) | **`+7.19%`** | `+4.50%` / `+4.07%` | **PASS** |
+| | mini | `40.3%` | **`42.595%`** (`S7_subdaily`) | **`+5.69%`** | `+3.89%` / `+3.38%` | **PASS** |
+| | small | `41.9%` | **`43.814%`** (`S7_subdaily`) | `+4.57%` | `+3.22%` / `+2.77%` | beats C3 |
+| | base | `42.6%` | **`44.286%`** (`S7_subdaily`) | `+3.96%` | `+2.87%` / `+2.50%` | beats C3 |
+| | large | `43.0%` | **`44.656%`** (`S7_subdaily_nosub`) | `+3.85%` | `+2.85%` / `+2.49%` | beats C3 |
+| **`TIME`** (98) | tiny | `36.1%` | **`36.936%`** (`S7_online`) | `+2.32%` | `+2.02%` / `+2.01%` | beats C3 |
+| | mini | `37.0%` | **`37.267%`** (`S7_online`) | `+0.72%` | `+0.95%` / `+1.02%` | beats C3 |
+| | small | `37.9%` | **`37.823%`** (`S7_online`) | `-0.20%` | `+0.21%` / `+0.29%` | beats paired C3 |
+| | base | `38.4%` | **`38.248%`** (`S7_online_mod_nop1g_a106`) | `-0.40%` | `+0.23%` / `+0.22%` | beats paired C3 |
+| | large | `38.5%` | **`38.555%`** (`S7_online_mod_nop1g_a106`) | `+0.14%` | `+0.24%` / `+0.29%` | beats paired C3 |

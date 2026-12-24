@@ -82,3 +82,17 @@ When HF benchmark datasets define an `eval.yaml` task ID, you can also add `.eva
 - [ ] Phase 116 `fev-bench` (100/100) and `TIME` (98/98) merged, verified, and SHA-256 checksums added.
 - [ ] `aion-forecast` published to PyPI so leaderboard maintainers can reproduce with `pip install aion-forecast`.
 - [ ] Pure Apache-2.0 / MIT audit verified (zero proprietary or restrictive weights).
+
+
+---
+
+## 6. Verified Live Upstream Schema Audit (Dec 24, 2026)
+
+Before opening PRs, both live upstream repos were inspected via `gh api`:
+
+- **`SalesforceAIResearch/gift-eval` (`results/<model>/all_results.csv`):** Requires **15 exact columns**:
+  `dataset,model,eval_metrics/MSE[mean],eval_metrics/MSE[0.5],eval_metrics/MAE[0.5],eval_metrics/MASE[0.5],eval_metrics/MAPE[0.5],eval_metrics/sMAPE[0.5],eval_metrics/MSIS,eval_metrics/RMSE[mean],eval_metrics/NRMSE[mean],eval_metrics/ND[0.5],eval_metrics/mean_weighted_sum_quantile_loss,domain,num_variates`
+  and `config.json` keys: `model, model_type, model_dtype, model_link, code_link, org, testdata_leakage, replication_code_available`.
+  - **Gap in Phase 116 JSONs:** `gift97_merged.json` recorded only `MASE[0.5]` and `mean_weighted_sum_quantile_loss` (2 of 13 metrics). Run a full-metric export pass before opening the upstream PR so no columns are empty/zeroed.
+- **`autogluon/fev` (`benchmarks/fev_bench/results/<model>.csv`):** Requires **36 exact columns** (including `WAPE`, `WQL`, `training_time_s`, `inference_time_s`, `fev_version`, `fev_commit`, dataset config fields) plus an entry in `benchmarks/fev_bench/models.yaml`.
+  - **Gap in Phase 116 JSONs:** `fev100_merged.json` recorded `SQL`, `MASE`, `num_forecasts`, `dataset_fingerprint`, `task_name`. Run the official `fev` runner wrapper to emit all 36 columns before submitting the upstream PR.

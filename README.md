@@ -2,7 +2,7 @@
 
 **AION** is a 5-size (`tiny`, `mini`, `small`, `base`, `large`), **100% Pure Apache-2.0 / MIT**, **strictly causal / zero-leakage** probabilistic and point forecasting suite evaluated across all **295 official Chronos-3 benchmark tasks** (`fev-bench` 100, `GIFT-Eval` 97, `TIME` 98).
 
-> **Status (Dec 23, 2026):** **Phase 116 `GIFT-Eval` (97/97) is COMPLETE — 5/5 sizes PASS `>= +5.0%` relative MASE (`+5.12%` to `+6.92%`) and beat Chronos-3 on WQL (`+1.81%` to `+2.41%`) with zero fallbacks!** Phase 115B complete (**295/295 verified**, 15/15 benchmark × size cells beat Phase 10B on both MASE and Probabilistic skill). Phase 116 `fev-bench` and `TIME` shards are finishing now.
+> **Status (Dec 24, 2026 — LIVE):** **Phase 116 is 100% COMPLETE (12/12 shards, 295/295 tasks)!** **15/15 benchmark × size cells beat paired Amazon Chronos-3 on both Point (`MASE`) and Probabilistic (`WQL`/`SQL`/`CRPS`) skill**, and **all 5/5 sizes PASS `>= +5.0%` relative MASE on `GIFT-Eval` (`+5.05%` to `+7.33%`)** with zero fallbacks. Public on Hugging Face: [Collection](https://huggingface.co/collections/tablinum/aion-time-series-forecasting-suite-preview-6b2c0672b27707e57925f280) · [Live Space](https://huggingface.co/spaces/tablinum/aion-forecast).
 
 ---
 
