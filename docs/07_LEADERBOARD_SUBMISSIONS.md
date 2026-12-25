@@ -95,7 +95,15 @@ Before opening PRs, both live upstream repos were inspected via `gh api`:
 - **`SalesforceAIResearch/gift-eval` (`results/<model>/all_results.csv`):** Requires **15 exact columns**:
   `dataset,model,eval_metrics/MSE[mean],eval_metrics/MSE[0.5],eval_metrics/MAE[0.5],eval_metrics/MASE[0.5],eval_metrics/MAPE[0.5],eval_metrics/sMAPE[0.5],eval_metrics/MSIS,eval_metrics/RMSE[mean],eval_metrics/NRMSE[mean],eval_metrics/ND[0.5],eval_metrics/mean_weighted_sum_quantile_loss,domain,num_variates`
   and `config.json` keys: `model, model_type, model_dtype, model_link, code_link, org, testdata_leakage, replication_code_available`.
-  - **Gap in Phase 116 JSONs:** `gift97_merged.json` recorded only `MASE[0.5]` and `mean_weighted_sum_quantile_loss` (2 of 13 metrics). Run a full-metric export pass before opening the upstream PR so no columns are empty/zeroed.
+  - **SUBMITTED LIVE (`Dec 25, 2026`):** https://github.com/SalesforceAIResearch/gift-eval/pull/307
+  - All 5 folders (`results/AION ({Tiny,Mini,Small,Base,Large})/`) contain only `all_results.csv` (97/97 configs, 0 NaNs/Infs, `domain` matched to `chronos_bolt_base`) and `config.json` (`model_type: "pretrained"`, `testdata_leakage: "No"`, `replication_code_available: "Yes"`, `code_link: "https://pypi.org/project/aion-forecast/"`).
+  - Official validator `python scripts/validate_results.py`: **5/5 `PASS`**.
+  - Verified Phase 117 97/97 `GIFT-Eval` skill scores (vs. `Seasonal_Naive` / `Chronos-3 (*)` CSVs):
+    - **`AION (Large)`:** **38.20% MASE** (`+1.92` vs. C3 Large `36.28%`), **58.07% WQL** (`+1.07` vs. C3 Large `57.01%`)
+    - `AION (Base)`: `37.48%` MASE (`+1.93`), `57.59%` WQL (`+1.13`)
+    - `AION (Small)`: `36.66%` MASE (`+1.80`), `56.99%` WQL (`+1.08`)
+    - `AION (Mini)`: `35.49%` MASE (`+1.94`), `56.10%` WQL (`+1.11`)
+    - `AION (Tiny)`: `34.59%` MASE (`+2.26`), `55.26%` WQL (`+1.32`)
 - **`autogluon/fev` (`benchmarks/fev_bench/results/<model>.csv`):** Requires **34 exact columns** (including `WAPE`, `WQL`, `training_time_s`, `inference_time_s`, `fev_version`, `model_class`, `model_kwargs`, dataset config fields), a thin wrapper under `models/aion/`, and entries in `benchmarks/fev_bench/models.yaml`.
   - **SUBMITTED LIVE (`Dec 24, 2026`):** https://github.com/autogluon/fev/pull/276
   - Thin wrapper: `models/aion/model.py` + `models/aion/requirements.txt` (`aion-forecast[full]==0.1.1`).
