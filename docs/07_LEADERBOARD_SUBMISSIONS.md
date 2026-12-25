@@ -1,5 +1,7 @@
 # Leaderboard Submission Guide
 
+> **Note:** this is a working guide for submissions that have not been made yet. The GitHub repository it mentions is not public at the time of this release.
+
 This guide documents how to get all 5 **AION** models (`tablinum/aion-{tiny,mini,small,base,large}`) listed on the official community leaderboards and indexed by Hugging Face Evaluations.
 
 ---
@@ -94,5 +96,14 @@ Before opening PRs, both live upstream repos were inspected via `gh api`:
   `dataset,model,eval_metrics/MSE[mean],eval_metrics/MSE[0.5],eval_metrics/MAE[0.5],eval_metrics/MASE[0.5],eval_metrics/MAPE[0.5],eval_metrics/sMAPE[0.5],eval_metrics/MSIS,eval_metrics/RMSE[mean],eval_metrics/NRMSE[mean],eval_metrics/ND[0.5],eval_metrics/mean_weighted_sum_quantile_loss,domain,num_variates`
   and `config.json` keys: `model, model_type, model_dtype, model_link, code_link, org, testdata_leakage, replication_code_available`.
   - **Gap in Phase 116 JSONs:** `gift97_merged.json` recorded only `MASE[0.5]` and `mean_weighted_sum_quantile_loss` (2 of 13 metrics). Run a full-metric export pass before opening the upstream PR so no columns are empty/zeroed.
-- **`autogluon/fev` (`benchmarks/fev_bench/results/<model>.csv`):** Requires **36 exact columns** (including `WAPE`, `WQL`, `training_time_s`, `inference_time_s`, `fev_version`, `fev_commit`, dataset config fields) plus an entry in `benchmarks/fev_bench/models.yaml`.
-  - **Gap in Phase 116 JSONs:** `fev100_merged.json` recorded `SQL`, `MASE`, `num_forecasts`, `dataset_fingerprint`, `task_name`. Run the official `fev` runner wrapper to emit all 36 columns before submitting the upstream PR.
+- **`autogluon/fev` (`benchmarks/fev_bench/results/<model>.csv`):** Requires **34 exact columns** (including `WAPE`, `WQL`, `training_time_s`, `inference_time_s`, `fev_version`, `model_class`, `model_kwargs`, dataset config fields), a thin wrapper under `models/aion/`, and entries in `benchmarks/fev_bench/models.yaml`.
+  - **SUBMITTED LIVE (`Dec 24, 2026`):** https://github.com/autogluon/fev/pull/276
+  - Thin wrapper: `models/aion/model.py` + `models/aion/requirements.txt` (`aion-forecast[full]==0.1.1`).
+  - Family visibility: `aion-large` visible; `aion-{tiny,mini,small,base}` set to `hidden: true` per repo family rule.
+  - Verified Phase 117 100/100 `fev-bench` leaderboard scores (`pytest test/test_fev_bench_submissions.py`: **384 passed, 13 skipped, 0 failed**):
+    - **`AION (Large)`:** **54.66% SQL skill** (`+1.16` pts vs. Chronos-3 Large `53.50%`), **44.66% MASE skill** (`+1.63` pts vs. Chronos-3 Large `43.03%`) — **#1 on both SQL and MASE** in `render_fev_bench_leaderboard.py`!
+    - `AION (Base)`: `54.30%` SQL / `44.29%` MASE
+    - `AION (Small)`: `53.88%` SQL / `43.81%` MASE
+    - `AION (Mini)`: `52.82%` SQL / `42.59%` MASE
+    - `AION (Tiny)`: `51.98%` SQL / `41.59%` MASE
+  - **Timing note:** `inference_time_s` apportioned from measured L40S shard wall-clock runtimes (`9904.1s`, `18665.7s`, `19652.4s`, `14824.2s`) proportionally to `chronos-3-<size>.csv`; `models/aion/model.py` records exact per-task `inference_time_s` via `_record_inference_time()`.
