@@ -90,6 +90,30 @@ Against our own **paired** Chronos-3 runs, AION leads in **15 of 15** cells on b
 
 ---
 
+## Documentation
+
+Seven technical documents ship with the package:
+
+| Document | Contents |
+| :--- | :--- |
+| `01_CHRONOLOGICAL_JOURNEY.md` | How AION was built, phase by phase |
+| `02_BREAKTHROUGHS_AND_MATH.md` | The math behind the gating, stacking and quantile pooling |
+| `03_NO_GOS_AND_LESSONS.md` | Experiments that did not work, with numbers |
+| `04_CAUSALITY_AND_AUDIT.md` | Leakage tests and the license audit |
+| `05_BENCHMARK_RESULTS.md` | Full benchmark tables and checksums |
+| `06_RELEASE_ROADMAP.md` | Release plan and v2 roadmap |
+| `07_LEADERBOARD_SUBMISSIONS.md` | How to prepare leaderboard submissions |
+
+After installing, print the folder they are in:
+
+```bash
+python -c "import sysconfig; print(sysconfig.get_path('data') + '/share/doc/aion-forecast')"
+```
+
+They are also in the `docs/` folder of the source download on PyPI.
+
+---
+
 ## License
 
 Apache License 2.0. All models loaded by AION are published by their authors under Apache-2.0 or MIT.

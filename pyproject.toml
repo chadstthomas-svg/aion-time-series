@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aion-forecast"
-version = "0.1.1"
+version = "0.1.2"
 description = "Pure Apache-2.0 zero-shot probabilistic time-series forecasting suite with causal Empirical-Bayes stacking and a Chronos-2-compatible DataFrame API."
 readme = "PYPI_README.md"
 license = "Apache-2.0"
@@ -65,6 +65,9 @@ Documentation = "https://huggingface.co/tablinum/aion-small"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.data-files]
+"share/doc/aion-forecast" = ["docs/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

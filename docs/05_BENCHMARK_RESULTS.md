@@ -1,5 +1,7 @@
 # 05 — Complete Verified Benchmark Results & Checksums
 
+> **Note:** sections 2 and 3 are earlier results, kept for the record. The final Phase 116 results are in the last section.
+
 All numbers below come directly from verified merged JSON files on disk (`100%` Pure Apache-2.0 / MIT, strict zero-leakage causality).
 
 ---

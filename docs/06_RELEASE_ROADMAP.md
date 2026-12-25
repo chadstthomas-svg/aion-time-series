@@ -1,5 +1,7 @@
 # 06 — Release Roadmap (Target: Dec 23, 2026) & Post-Launch v2
 
+> **Note:** sections 1 and 2 are the pre-release plan from Dec 22, 2026. Phase 116 has since finished (`05_BENCHMARK_RESULTS.md`) and the package is on PyPI. Section 3 is the forward roadmap.
+
 ## 1. Current Phase 116 Execution Timeline (Dec 22, 2026)
 
 - **`gift97_s3`:** **Complete & harvested** (`5/5` sizes PASS `+5.0%` under `S7_online_fg` / `S7_online_fg_tight`!).

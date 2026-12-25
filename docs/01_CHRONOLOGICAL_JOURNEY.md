@@ -1,5 +1,7 @@
 # 01 — Chronological Engineering Journey (Phases 0 → 116)
 
+> **Note:** this is a log written as the work happened. Scores from before Phase 10B predate the multi-window leakage fix, and Phase 116 has since finished. The final numbers are in the last section of `05_BENCHMARK_RESULTS.md`.
+
 This document traces the full technical arc of **AION** from the initial Codex handoff (`2026-12-13`) through the **Phase 116** breakthrough (`2026-12-22`), including the parallel **Codex Phases 18–114** Chronos-free research track.
 
 ---

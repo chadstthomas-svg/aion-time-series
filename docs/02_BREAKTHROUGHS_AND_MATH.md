@@ -1,5 +1,7 @@
 # 02 — Core Breakthroughs & Mathematical Foundations
 
+> **Note:** Phase 115B and `gift97_s3` figures here are interim. The final Phase 116 numbers are in the last section of `05_BENCHMARK_RESULTS.md`.
+
 Every major gain in **AION** came from **principled statistical/mathematical fixes** rather than brute-force fine-tuning or proprietary weights. All implementations live in [src/aion/p115_common.py](../src/aion/p115_common.py).
 
 ---

@@ -135,7 +135,7 @@ def test_future_mutation_causality():
 
 
 def test_aion106_wrapper():
-    zip_path = Path("/home/chad/Documents/Codex/2026-12-17/rev/outputs/AION-Phase-106-Independent.zip")
+    zip_path = Path.home() / "Documents/Codex/2026-12-17/rev/outputs/AION-Phase-106-Independent.zip"
     tmp_dir = Path(tempfile.mkdtemp(prefix="aion106_test_"))
     try:
         fb = {}

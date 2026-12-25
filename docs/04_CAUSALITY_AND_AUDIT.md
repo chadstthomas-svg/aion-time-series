@@ -8,7 +8,7 @@ AION enforces two **non-negotiable invariants**:
 
 ## 1. The Multi-Window Leakage Discovery & Fix (`first_origin_v1`)
 
-During the Phase 10B audit (`codex://threads/01a28696-db63-7302-9c47-f45f6a78f257`), Codex identified a subtle evaluation leak affecting rolling multi-window benchmarks:
+During the Phase 10B audit, Codex identified a subtle evaluation leak affecting rolling multi-window benchmarks:
 - `TIME`: **96/98** tasks have multiple rolling windows ($W \ge 2$).
 - `GIFT-Eval`: **80/97** tasks have multiple rolling windows ($W \ge 2$).
 
@@ -86,4 +86,4 @@ export AION_SSH_KEY="~/.ssh/id_ed25519"
 python3 scripts/run_phase116_4gpu.py
 python3 scripts/merge_and_verify_phase116.py
 ```
-Cluster benchmark PVCs (`tsfm-score-copy-fd1dbca8`, `tsfm-bench-3f5cfef6`) are always mounted `readOnly: True`.
+Cluster benchmark volumes are always mounted `readOnly: True`.

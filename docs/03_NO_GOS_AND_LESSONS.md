@@ -1,5 +1,7 @@
 # 03 — Complete Catalog of No-Gos & Lessons Learned
 
+> **Note:** entries marked as being tested in Phase 116 were written before it finished. The final numbers are in the last section of `05_BENCHMARK_RESULTS.md`.
+
 Recording what **did not** work with exact verified empirical evidence prevents wasting GPU cycles repeating dead ends.
 
 | Experiment / Idea | Benchmark / Scope | Verified Result | Root Cause | Verdict |
