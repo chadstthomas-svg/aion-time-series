@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aion-forecast"
-version = "0.1.0"
+version = "0.1.1"
 description = "Pure Apache-2.0 zero-shot probabilistic time-series forecasting suite with causal Empirical-Bayes stacking and a Chronos-2-compatible DataFrame API."
-readme = "README.md"
+readme = "PYPI_README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
@@ -61,7 +61,7 @@ aion-forecast = "aion.cli:main"
 [project.urls]
 Homepage = "https://huggingface.co/spaces/tablinum/aion-forecast"
 Models = "https://huggingface.co/collections/tablinum/aion-time-series-forecasting-suite-preview-6b2c0672b27707e57925f280"
-Repository = "https://github.com/chadstthomas-svg/aion-time-series"
+Documentation = "https://huggingface.co/tablinum/aion-small"
 
 [tool.setuptools.packages.find]
 where = ["src"]
