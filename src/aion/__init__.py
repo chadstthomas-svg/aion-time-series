@@ -3,6 +3,6 @@
 from .config import AionConfig
 from .pipeline import AionPipeline, forecast_df
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 __all__ = ["AionConfig", "AionPipeline", "forecast_df", "__version__"]

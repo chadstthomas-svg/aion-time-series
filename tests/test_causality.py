@@ -28,17 +28,18 @@ if "tsfm_forecast" not in sys.modules:
     sys.modules["tsfm_forecast"] = types.ModuleType("tsfm_forecast")
     sys.modules["tsfm_forecast.local_covariance"] = cov
 
-P115_DIR = Path(__file__).resolve().parent.parent / "src" / "aion"
-sys.path.insert(0, str(P115_DIR))
+import pytest
 
-from p115_common import (
-    apply_online_residual_correction,
-    build_aion106_predictor,
-    fit_s7_eb_v2,
-    fit_s7_online_rolling,
-    is_subdaily_freq,
-    pool_task_list_hweights,
-)
+P115_DIR = Path(__file__).resolve().parent.parent / "benchmarks" / "phase116"
+sys.path.insert(0, str(P115_DIR))
+p115_common = pytest.importorskip("p115_common")
+
+apply_online_residual_correction = p115_common.apply_online_residual_correction
+build_aion106_predictor = p115_common.build_aion106_predictor
+fit_s7_eb_v2 = p115_common.fit_s7_eb_v2
+fit_s7_online_rolling = p115_common.fit_s7_online_rolling
+is_subdaily_freq = p115_common.is_subdaily_freq
+pool_task_list_hweights = p115_common.pool_task_list_hweights
 
 
 def make_synth_q(med: np.ndarray) -> np.ndarray:

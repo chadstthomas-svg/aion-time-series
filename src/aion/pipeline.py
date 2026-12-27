@@ -6,6 +6,7 @@ import contextlib
 import gc
 import importlib.metadata
 import logging
+import time
 import warnings
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -170,11 +171,16 @@ class AionPipeline:
         self.device = _resolve_device(device_map)
         self.cross_learning = cross_learning
         if isinstance(experts, str):
-            if experts not in EXPERT_SETS:
-                raise ValueError(f"Unknown expert set {experts!r}; expected one of {tuple(EXPERT_SETS)} or a list.")
-            names = list(EXPERT_SETS[experts])
-            if experts == "full" and config.size == "large":
-                names = [*_LARGE_SUB_GATES, *names]
+            if experts == "config":
+                names = list(config.experts)
+            elif experts in EXPERT_SETS:
+                names = list(EXPERT_SETS[experts])
+                if experts == "full" and config.size == "large":
+                    names = [*_LARGE_SUB_GATES, *names]
+            else:
+                raise ValueError(
+                    f"Unknown expert set {experts!r}; expected 'config', one of {tuple(EXPERT_SETS)}, or a list."
+                )
         else:
             names = list(experts)
         unknown = [n for n in names if n not in _FAMILIES and n not in _LARGE_SUB_GATES]
@@ -480,6 +486,429 @@ class AionPipeline:
             cols = [id_column, timestamp_column, *extra, "predictions", *(f"{lv:g}" for lv in levels)]
             return pd.DataFrame(columns=cols)
         return pd.concat(frames, ignore_index=True)
+
+    # ---- fev integration -----------------------------------------------------------------------
+
+    def _predict_anchor_fev_df(
+        self,
+        past_df: pd.DataFrame,
+        *,
+        future_df: pd.DataFrame | None,
+        id_col: str,
+        ts_col: str,
+        target_columns: list[str],
+        horizon: int,
+        quantile_levels: list[float],
+        batch_size: int,
+        min_batch_size: int,
+        cross_learning: bool,
+        context_length: int | None,
+    ) -> pd.DataFrame:
+        """Run the anchor's ``predict_df`` with OOM batch-size halving."""
+        cur_bs = max(int(min_batch_size), int(batch_size))
+        while True:
+            try:
+                if self.anchor == "chronos-3":
+                    kw: dict[str, Any] = {
+                        "future_df": future_df,
+                        "id_column": id_col,
+                        "timestamp_column": ts_col,
+                        "target": target_columns,
+                        "prediction_length": int(horizon),
+                        "quantile_levels": quantile_levels,
+                        "batch_size": cur_bs,
+                        "cross_learning": cross_learning,
+                    }
+                    if context_length is not None:
+                        kw["context_length"] = int(context_length)
+                    df_out = self._anchor.predict_df(past_df, **kw)
+                else:
+                    df_out = self.predict_df(
+                        past_df,
+                        id_column=id_col,
+                        timestamp_column=ts_col,
+                        target=target_columns,
+                        prediction_length=int(horizon),
+                        quantile_levels=quantile_levels,
+                    )
+                if "target_name" not in df_out.columns:
+                    df_out = df_out.copy()
+                    df_out["target_name"] = target_columns[0]
+                return df_out
+            except RuntimeError as exc:
+                if "out of memory" in str(exc).lower() and cur_bs > int(min_batch_size):
+                    self._free_memory()
+                    cur_bs = max(int(min_batch_size), cur_bs // 2)
+                    continue
+                raise
+
+    @staticmethod
+    def _build_fev_val_fold(
+        past_df: pd.DataFrame,
+        future_df: pd.DataFrame | None,
+        target_columns: list[str],
+        id_col: str,
+        ts_col: str,
+        horizon: int,
+        num_variates: int,
+        eff_bs: int,
+        quantile_levels: list[float],
+        w_freq: str | None,
+    ) -> dict[str, Any]:
+        """Build a strictly causal multi-cut validation fold from window 0's history."""
+        freq_str = str(w_freq or "")
+        period = int(ens.freq_to_period(freq_str))
+        item_groups = past_df.groupby(id_col, sort=False).indices
+        item_ids_order = list(item_groups.keys())
+        col_raw = {col: past_df[col].to_numpy(dtype=np.float32) for col in target_columns}
+        min_len = min(len(item_groups[iid]) for iid in item_ids_order)
+        h_val = min(int(horizon), max(1, min_len // 3))
+        cand_ids = [iid for iid in item_ids_order if len(item_groups[iid]) >= h_val + 16]
+        if not cand_ids:
+            return {"H_val": 0, "n_val": 0, "n_items_orig": 0, "freq": freq_str, "period": period, "ctx": [], "y_true": []}
+
+        n_cand = len(cand_ids)
+        offsets = [1]
+        if n_cand < 8:
+            offsets = [1, 2, 3, 4, 5, 6]
+        elif n_cand < 32:
+            offsets = [1, 2, 3, 4]
+        if n_cand > 64:
+            stride = max(1, n_cand // 64)
+            cand_ids = cand_ids[::stride][:64]
+
+        val_past_parts, val_fut_parts = [], []
+        val_ctx, val_true, sel_ids = [], [], []
+        fut_cols = [c for c in future_df.columns if c in past_df.columns] if future_df is not None else []
+
+        for off in offsets:
+            for iid in cand_ids:
+                idx = item_groups[iid]
+                length = len(idx)
+                end_true = length - (off - 1) * h_val
+                end_ctx = length - off * h_val
+                if end_ctx < 16:
+                    continue
+                y_full = np.stack([col_raw[col][idx] for col in target_columns], axis=0)
+                ctx_arr = y_full[:, :end_ctx][:, -ens.MAX_INPUT_LEN :]
+                true_arr = y_full[:, end_ctx:end_true]
+                if not np.isfinite(ctx_arr).any(axis=-1).all() or not np.isfinite(true_arr).any(axis=-1).all():
+                    continue
+                vid = f"{iid}" if off == 1 else f"{iid}__cut{off}"
+                p_df = past_df.iloc[idx[:end_ctx]].copy()
+                p_df[id_col] = vid
+                val_past_parts.append(p_df)
+                if future_df is not None and fut_cols:
+                    f_df = past_df.iloc[idx[end_ctx:end_true]][fut_cols].copy()
+                    f_df[id_col] = vid
+                    val_fut_parts.append(f_df)
+                val_ctx.append(ctx_arr.copy())
+                val_true.append(true_arr.copy())
+                sel_ids.append(vid)
+                if len(sel_ids) >= 64:
+                    break
+            if len(sel_ids) >= 64:
+                break
+
+        if not sel_ids:
+            return {"H_val": 0, "n_val": 0, "n_items_orig": 0, "freq": freq_str, "period": period, "ctx": [], "y_true": []}
+
+        return {
+            "H_val": int(h_val),
+            "n_val": len(val_ctx),
+            "n_items_orig": int(n_cand),
+            "freq": freq_str,
+            "period": period,
+            "ctx": val_ctx,
+            "y_true": val_true,
+            "val_past_df": pd.concat(val_past_parts, ignore_index=True),
+            "val_future_df": pd.concat(val_fut_parts, ignore_index=True) if val_fut_parts else None,
+            "target_columns": list(target_columns),
+            "id_col": id_col,
+            "ts_col": ts_col,
+            "num_variates": int(num_variates),
+            "eff_bs": int(eff_bs),
+            "quantile_levels": list(quantile_levels),
+            "sel_ids": sel_ids,
+        }
+
+    @staticmethod
+    def _pool_fev_windows_hweights(
+        experts_windows: list[list[np.ndarray]],
+        w_hk: np.ndarray,
+        h_indices: list[np.ndarray],
+    ) -> list[np.ndarray]:
+        """Pool flat per-window ``(N_rows, 9)`` expert deciles with horizon-binned CDF-mixture."""
+        active_idx = [k for k in range(len(experts_windows)) if float(np.max(w_hk[:, k])) > 1e-4]
+        if not active_idx:
+            return [ens.enforce_monotonic(w, "fev_pool_empty") for w in experts_windows[0]]
+        if len(active_idx) == 1:
+            return [ens.enforce_monotonic(w, "fev_pool_single") for w in experts_windows[active_idx[0]]]
+        w_sub = np.asarray(w_hk[:, active_idx], dtype=np.float64)
+        w_sub = w_sub / np.maximum(np.sum(w_sub, axis=1, keepdims=True), 1e-12)
+        out_windows = []
+        for w_idx, h_idx in enumerate(h_indices):
+            n_rows = int(h_idx.shape[0])
+            if n_rows == 0:
+                out_windows.append(experts_windows[active_idx[0]][w_idx].copy())
+                continue
+            qs_flat = np.stack(
+                [ens.enforce_monotonic(experts_windows[k][w_idx], "fev_pool_in") for k in active_idx], axis=1
+            ).astype(np.float64)
+            w_flat = w_sub[h_idx]
+            pooled = np.empty((n_rows, 9), dtype=np.float32)
+            for start in range(0, n_rows, 20000):
+                end = min(start + 20000, n_rows)
+                pooled[start:end] = ens._cdfmix_chunk(qs_flat[start:end], w_flat[start:end])
+            out_windows.append(ens.enforce_monotonic(pooled, "fev_pool_out"))
+        return out_windows
+
+    def _fev_window_to_df(self, window: Any) -> tuple[pd.DataFrame, pd.DataFrame | None, list[str]]:
+        """Convert a ``fev`` window to long-format pandas DataFrames."""
+        if self.anchor == "chronos-3" and hasattr(self._anchor, "_fev_window_to_df"):
+            return self._anchor._fev_window_to_df(window, as_univariate=False)
+        import fev
+
+        past_df, future_df, _ = fev.convert_input_data(window, adapter="pandas")
+        if not window.known_dynamic_columns:
+            future_df = None
+        return past_df, future_df, list(window.target_columns)
+
+    def predict_fev(
+        self,
+        task: Any,
+        *,
+        batch_size: int = 128,
+        cross_learning: bool = True,
+        context_length: int | None = None,
+    ) -> tuple[list[Any], float, float]:
+        """Run one fixed causal configuration on a ``fev.Task``.
+
+        Separates per-task validation-fold evaluation and weight fitting (``training_time_s``)
+        from test-window forecasting (``inference_time_s``).
+        """
+        import fev
+
+        decile_levels = [round(float(q), 4) for q in ens.DECILES]
+        decile_cols = [str(q) for q in decile_levels]
+        ref = self.anchor_name
+        horizon = int(task.horizon)
+        num_variates = max(
+            1,
+            len(task.target_columns) + len(task.past_dynamic_columns) + len(task.known_dynamic_columns),
+        )
+        eff_bs = max(int(batch_size), num_variates)
+        has_known_cov = bool(task.known_dynamic_columns)
+        rcfg = self.config.router
+        min_n_eff = int(rcfg.get("min_n_eff", 6))
+
+        # Phase 1: validation-fold fitting on window 0's history (training_time_s)
+        t_fit = time.monotonic()
+        first_window = next(iter(task.iter_windows()))
+        past0, future0, target_cols0 = self._fev_window_to_df(first_window)
+        id_col, ts_col = first_window.id_column, first_window.timestamp_column
+        w_freq = getattr(first_window, "freq", None) or getattr(task, "freq", None)
+        if not w_freq:
+            first_id = past0[id_col].iloc[0]
+            w_freq = _infer_pandas_freq(past0.loc[past0[id_col] == first_id, ts_col])
+
+        val_fold = self._build_fev_val_fold(
+            past0, future0, target_cols0, id_col, ts_col,
+            horizon, num_variates, eff_bs, decile_levels, w_freq,
+        )
+        names = [ref]
+        w_hk = np.ones((horizon, 1), dtype=np.float64)
+
+        if self.experts and min(int(val_fold["n_val"]), int(val_fold["n_items_orig"])) >= min_n_eff:
+            df_val_ref = self._predict_anchor_fev_df(
+                val_fold["val_past_df"],
+                future_df=val_fold["val_future_df"],
+                id_col=id_col,
+                ts_col=ts_col,
+                target_columns=val_fold["target_columns"],
+                horizon=val_fold["H_val"],
+                quantile_levels=decile_levels,
+                batch_size=eff_bs,
+                min_batch_size=num_variates,
+                cross_learning=cross_learning,
+                context_length=context_length,
+            )
+            q0v = df_val_ref[decile_cols].to_numpy(dtype=np.float32)
+            dvg = df_val_ref.groupby([id_col, "target_name"], sort=False).indices
+            val_preds: dict[str, list[np.ndarray]] = {
+                ref: [
+                    np.stack([q0v[dvg[(iid, col)]] for col in val_fold["target_columns"]], axis=0).astype(np.float32)
+                    for iid in val_fold["sel_ids"]
+                ]
+            }
+            use_t0_sym = ens.safe_needs_differencing(w_freq)
+            period = int(val_fold["period"])
+            for g_names, load in self._expert_groups(w_freq):
+                with self._eager_on_cpu():
+                    predictors = load()
+                    for name, predict in zip(g_names, predictors, strict=True):
+                        if name not in self.experts or (name == "T0_gamma_sym" and not use_t0_sym):
+                            continue
+                        val_preds[name] = predict(val_fold["ctx"], val_fold["H_val"], val_preds[ref], period)
+                del predictors
+                self._free_memory()
+
+            names = list(val_preds)
+            families: dict[str, list[str]] = {}
+            for name in names:
+                families.setdefault("C3" if name == ref else _FAMILIES.get(name, "C3"), []).append(name)
+            verrs = {n: ens.compute_val_mase(val_fold["ctx"], val_fold["y_true"], val_preds[n], period) for n in names}
+            gates = {n: g for n, g in _LARGE_SUB_GATES.items() if n in names} or None
+            _, w_hk, _, info = ens.fit_s7_eb_v2(
+                val_fold, verrs, [val_preds[n] for n in names], names, families, horizon,
+                ref_key=ref, sub_gates=gates, stat_names=set(_STATS), stat_max_mult=0.90,
+                strict_view_names=set(), has_known_cov=has_known_cov,
+                cov_blind_names=set(self.experts), cov_aware_names={ref},
+                min_n_eff=min_n_eff,
+                t_ens_min=float(rcfg.get("t_ens_min", 1.5)),
+                eb_scale=float(rcfg.get("eb_scale", 0.75)),
+                sub_t_min=float(rcfg.get("sub_t_min", 2.0)),
+                use_n_items_orig=bool(rcfg.get("use_n_items_orig", True)),
+            )
+            logger.info("fev ensemble fit (%s): %s", getattr(task, "task_name", "?"), info)
+
+        training_time_s = max(time.monotonic() - t_fit, 1e-6)
+        self.last_weights = [{n: float(w) for n, w in zip(names, w_hk.mean(axis=0), strict=True)}]
+
+        # Phase 2: test-window forecasting (inference_time_s)
+        t_inf = time.monotonic()
+        active_indices = [k for k in range(len(names)) if float(np.max(w_hk[:, k])) > 1e-4]
+        if not active_indices:
+            active_indices = [0]
+
+        if active_indices == [0] and self.anchor == "chronos-3" and hasattr(self._anchor, "predict_fev"):
+            cur_bs = eff_bs
+            while True:
+                try:
+                    fev_kw: dict[str, Any] = {"batch_size": cur_bs, "cross_learning": cross_learning, "as_univariate": False}
+                    if context_length is not None:
+                        fev_kw["context_length"] = int(context_length)
+                    predictions_per_window, _ = self._anchor.predict_fev(task, **fev_kw)
+                    break
+                except RuntimeError as exc:
+                    if "out of memory" in str(exc).lower() and cur_bs > num_variates:
+                        self._free_memory()
+                        cur_bs = max(num_variates, cur_bs // 2)
+                        continue
+                    raise
+        else:
+            active_names = [names[k] for k in active_indices]
+            wanted = {n for n in active_names if n != ref}
+            anchor_win_q: list[np.ndarray] = []
+            fev_inputs: list[dict[str, Any]] = []
+            fev_eval_meta: list[dict[str, Any]] = []
+
+            for window in task.iter_windows():
+                past_df, future_df, tcols = self._fev_window_to_df(window)
+                w_id_col, w_ts_col = window.id_column, window.timestamp_column
+                w_h = int(window.horizon)
+                df0 = self._predict_anchor_fev_df(
+                    past_df,
+                    future_df=future_df,
+                    id_col=w_id_col,
+                    ts_col=w_ts_col,
+                    target_columns=tcols,
+                    horizon=w_h,
+                    quantile_levels=decile_levels,
+                    batch_size=eff_bs,
+                    min_batch_size=num_variates,
+                    cross_learning=cross_learning,
+                    context_length=context_length,
+                )
+                q0 = df0[decile_cols].to_numpy(dtype=np.float32)
+                df_idx_groups = df0.groupby([w_id_col, "target_name"], sort=False).indices
+                anchor_win_q.append(q0)
+
+                item_groups = past_df.groupby(w_id_col, sort=False).indices
+                item_ids_order = list(item_groups.keys())
+                col_raw = {col: past_df[col].to_numpy(dtype=np.float32) for col in tcols}
+                arr2d_items = [
+                    np.stack([col_raw[col][item_groups[iid]][-ens.MAX_INPUT_LEN :] for col in tcols], axis=0)
+                    for iid in item_ids_order
+                ]
+                fev_inputs.append({
+                    "H": w_h,
+                    "arr2d_items": arr2d_items,
+                    "item_ids_order": item_ids_order,
+                    "target_columns": list(tcols),
+                    "df_idx_groups": {k: np.asarray(v, dtype=np.int32) for k, v in df_idx_groups.items()},
+                })
+                fev_eval_meta.append({
+                    "df_template": df0[[w_id_col, w_ts_col, "target_name"]].copy(),
+                    "horizon": w_h,
+                    "target_columns": list(window.target_columns),
+                })
+
+            expert_win_q: dict[str, list[np.ndarray]] = {ref: anchor_win_q}
+            period = int(val_fold["period"])
+            if wanted:
+                for g_names, load in self._expert_groups(w_freq):
+                    if not any(n in wanted for n in g_names):
+                        continue
+                    with self._eager_on_cpu():
+                        predictors = load()
+                        for name, predict in zip(g_names, predictors, strict=True):
+                            if name not in wanted:
+                                continue
+                            out_w: list[np.ndarray] = []
+                            for w_idx, w_in in enumerate(fev_inputs):
+                                q0_w = anchor_win_q[w_idx]
+                                item_ids, tcols, grp = w_in["item_ids_order"], w_in["target_columns"], w_in["df_idx_groups"]
+                                fb_items = [np.stack([q0_w[grp[(iid, col)]] for col in tcols], axis=0) for iid in item_ids]
+                                preds = predict(w_in["arr2d_items"], int(w_in["H"]), fb_items, period)
+                                qw = np.empty_like(q0_w)
+                                for i_idx, iid in enumerate(item_ids):
+                                    for c_idx, col in enumerate(tcols):
+                                        qw[grp[(iid, col)]] = preds[i_idx][c_idx]
+                                out_w.append(qw.astype(np.float32))
+                            expert_win_q[name] = out_w
+                    del predictors
+                    self._free_memory()
+
+            h_indices: list[np.ndarray] = []
+            for w_in in fev_inputs:
+                w_h = int(w_in["H"])
+                n_rows = int(len(w_in["item_ids_order"]) * len(w_in["target_columns"]) * w_h)
+                h_idx = np.empty(n_rows, dtype=np.int64)
+                arange_h = np.arange(w_h, dtype=np.int64)
+                for pos in w_in["df_idx_groups"].values():
+                    h_idx[pos] = arange_h
+                h_indices.append(h_idx)
+
+            pooled_windows = self._pool_fev_windows_hweights(
+                [expert_win_q[n] for n in active_names],
+                w_hk[:, active_indices],
+                h_indices,
+            )
+            req_levels = [float(q) for q in task.quantile_levels]
+            exact_deciles = [round(q, 4) for q in req_levels] == decile_levels
+            predictions_per_window = []
+            for w_meta, q_arr in zip(fev_eval_meta, pooled_windows, strict=True):
+                df_v = w_meta["df_template"].copy()
+                df_v["predictions"] = q_arr[:, 4]
+                if exact_deciles:
+                    for j, q_lvl in enumerate(req_levels):
+                        df_v[str(q_lvl)] = q_arr[:, j]
+                else:
+                    q_mapped = _interpolate_quantiles(q_arr, req_levels)
+                    for j, q_lvl in enumerate(req_levels):
+                        df_v[str(q_lvl)] = q_mapped[:, j]
+                predictions_per_window.append(
+                    fev.utils.convert_forecast_df_to_predictions(
+                        df_v,
+                        horizon=w_meta["horizon"],
+                        quantile_levels=req_levels,
+                        target_columns=w_meta["target_columns"],
+                    )
+                )
+
+        inference_time_s = max(time.monotonic() - t_inf, 1e-6)
+        return predictions_per_window, training_time_s, inference_time_s
 
 
 def forecast_df(

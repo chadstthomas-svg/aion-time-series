@@ -16,6 +16,15 @@ CHRONOS2: str = "amazon/chronos-2"
 EXPERT_SETS: dict[str, tuple[str, ...]] = {
     "anchor": (),
     "core": ("C2_raw", "STAT_ridge_fourier", "STAT_damped_theta"),
+    "clean": (
+        "C2_raw",
+        "T0_gamma_nosym",
+        "T0_gamma_sym",
+        "TT_toto2_2p5B",
+        "TX2_gift",
+        "STAT_ridge_fourier",
+        "STAT_damped_theta",
+    ),
     "full": (
         "T0_gamma_nosym", "FS_flowstate_18M", "FM25_timesfm25", "TT_toto2_2p5B",
         "STAT_ridge_fourier", "STAT_damped_theta", "T0_gamma_sym", "C2_raw", "TX2_gift", "PTFM_r1",
@@ -23,7 +32,7 @@ EXPERT_SETS: dict[str, tuple[str, ...]] = {
 }
 
 
-DEFAULT_EXPERTS_BY_SIZE: dict[str, list[str]] = {size: list(EXPERT_SETS["full"]) for size in VALID_SIZES}
+DEFAULT_EXPERTS_BY_SIZE: dict[str, list[str]] = {size: list(EXPERT_SETS["clean"]) for size in VALID_SIZES}
 
 
 def default_router_config() -> dict[str, Any]:
@@ -57,9 +66,9 @@ class AionConfig:
     quantile_levels: tuple[float, ...] = DEFAULT_QUANTILE_LEVELS
     router: dict[str, Any] = field(default_factory=default_router_config)
     anchor: str | None = None
-    experts: list[str] = field(default_factory=lambda: list(EXPERT_SETS["full"]))
+    experts: list[str] = field(default_factory=lambda: list(EXPERT_SETS["clean"]))
     hf_backbone: str | None = CHRONOS2  # anchor when only chronos-forecasting 2.x is installed (AutoGluon)
-    schema_version: str = "1.0"
+    schema_version: str = "1.1"
 
     def __post_init__(self) -> None:
         self.size = str(self.size).lower()

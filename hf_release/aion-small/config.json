@@ -26,18 +26,15 @@
     "max_online_items": 256
   },
   "experts": [
-    "T0_gamma_nosym",
-    "FS_flowstate_18M",
-    "FM25_timesfm25",
-    "TT_toto2_2p5B",
-    "STAT_ridge_fourier",
-    "STAT_damped_theta",
-    "T0_gamma_sym",
     "C2_raw",
+    "T0_gamma_nosym",
+    "T0_gamma_sym",
+    "TT_toto2_2p5B",
     "TX2_gift",
-    "PTFM_r1"
+    "STAT_ridge_fourier",
+    "STAT_damped_theta"
   ],
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "anchor": "amazon/chronos-3-small",
   "hf_backbone": "amazon/chronos-2"
 }

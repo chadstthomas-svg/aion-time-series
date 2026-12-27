@@ -1,1 +1,9 @@
+include LICENSE
+include PYPI_README.md
 recursive-include docs *.md
+prune benchmarks
+prune scripts
+prune reports
+prune hf_release
+prune examples
+prune tests
