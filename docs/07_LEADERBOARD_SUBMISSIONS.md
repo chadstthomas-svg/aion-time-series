@@ -105,13 +105,13 @@ Before opening PRs, both live upstream repos were inspected via `gh api`:
     - `AION (Mini)`: `35.49%` MASE (`+1.94`), `56.10%` WQL (`+1.11`)
     - `AION (Tiny)`: `34.59%` MASE (`+2.26`), `55.26%` WQL (`+1.32`)
 - **`autogluon/fev` (`benchmarks/fev_bench/results/<model>.csv`):** Requires **34 exact columns** (including `WAPE`, `WQL`, `training_time_s`, `inference_time_s`, `fev_version`, `model_class`, `model_kwargs`, dataset config fields), a thin wrapper under `models/aion/`, and entries in `benchmarks/fev_bench/models.yaml`.
-  - **SUBMITTED LIVE (`Dec 24, 2026`):** https://github.com/autogluon/fev/pull/276
-  - Thin wrapper: `models/aion/model.py` + `models/aion/requirements.txt` (`aion-forecast[full]==0.1.1`).
+  - **SUBMITTED & UPDATED (`Dec 27, 2026`, commit `0876e61`):** https://github.com/autogluon/fev/pull/276
+  - Thin wrapper: `models/aion/model.py` + `models/aion/requirements.txt` (`aion-forecast[fev]==0.1.4`), pinned 40-char HF commit SHAs for all 5 `tablinum/aion-*` repos (`config.json` v1.1 clean zero-overlap pool, `trained_on_datasets = []`, `zero_shot: false`).
   - Family visibility: `aion-large` visible; `aion-{tiny,mini,small,base}` set to `hidden: true` per repo family rule.
-  - Verified Phase 117 100/100 `fev-bench` leaderboard scores (`pytest test/test_fev_bench_submissions.py`: **384 passed, 13 skipped, 0 failed**):
-    - **`AION (Large)`:** **54.66% SQL skill** (`+1.16` pts vs. Chronos-3 Large `53.50%`), **44.66% MASE skill** (`+1.63` pts vs. Chronos-3 Large `43.03%`) — **#1 on both SQL and MASE** in `render_fev_bench_leaderboard.py`!
-    - `AION (Base)`: `54.30%` SQL / `44.29%` MASE
-    - `AION (Small)`: `53.88%` SQL / `43.81%` MASE
-    - `AION (Mini)`: `52.82%` SQL / `42.59%` MASE
-    - `AION (Tiny)`: `51.98%` SQL / `41.59%` MASE
-  - **Timing note:** `inference_time_s` apportioned from measured L40S shard wall-clock runtimes (`9904.1s`, `18665.7s`, `19652.4s`, `14824.2s`) proportionally to `chronos-3-<size>.csv`; `models/aion/model.py` records exact per-task `inference_time_s` via `_record_inference_time()`.
+  - Verified **official unmodified `models/evaluate.py -m aion`** 100/100 `fev-bench` scores (`pytest test/test_fev_bench_submissions.py`: **384 passed, 13 skipped, 0 failed**; **0 overlapping datasets**):
+    - **`AION (Large)`:** **`54.52%` SQL** (`+1.02` vs. C3 Large `53.50%`), **`44.22%` MASE** (`+1.19` vs. `43.03%`), `8.5s` E2E/100 — **#1 on both SQL and MASE!**
+    - `AION (Base)`: `54.20%` SQL (`+1.08`), `43.91%` MASE (`+1.27`), `4.6s` E2E/100
+    - `AION (Small)`: `53.76%` SQL (`+1.20`), `43.38%` MASE (`+1.44`), `3.6s` E2E/100
+    - `AION (Mini)`: `52.13%` SQL (`+0.96`), `41.33%` MASE (`+1.06`), `3.1s` E2E/100
+    - `AION (Tiny)`: `51.09%` SQL (`+1.14`), `40.12%` MASE (`+1.28`)
+  - Real measured per-task `training_time_s` (validation-fold fitting) and `inference_time_s` (test-window forecasting) recorded on every row (`median ~23s train / 8–23s inf`).
