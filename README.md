@@ -11,8 +11,10 @@
 AION ships a zero-friction, **Chronos-2-compatible** `predict_df` API (`Pandas` & `Polars`), a CSV CLI, a drop-in **AutoGluon-TimeSeries** adapter, and proper `config.json` loading for Hugging Face Hub download tracking. Each size starts from the matching Chronos-3 model and gives other open models weight only where they beat it on the held-out end of your own series.
 
 ```bash
-pip install aion-forecast                # Chronos-3 anchor, Chronos-2, two statistical models
-pip install "aion-forecast[full]"        # + every expert in the benchmark (Python 3.12 or 3.13, about 14 GB of weights)
+pip install aion-forecast                # Core: Chronos-3 anchor, Chronos-2, two statistical models
+pip install "aion-forecast[clean]"       # Clean: 7 zero-overlap Apache-2.0 experts (default config.json v1.1)
+pip install "aion-forecast[fev]"         # Clean pool + native autogluon/fev benchmark adapter
+pip install "aion-forecast[full]"        # Full: 10-expert Phase 116 research pool (~14 GB of weights)
 pip install "aion-forecast[autogluon]"   # + AutoGluon-TimeSeries, anchored on Chronos-2
 ```
 
@@ -21,9 +23,12 @@ import pandas as pd
 from aion import AionPipeline
 
 df = pd.read_csv("https://autogluon.s3.amazonaws.com/datasets/timeseries/m4_hourly_subset/train.csv")
-pipeline = AionPipeline.from_pretrained("small")  # or HF repo ID / local dir; experts="full" for the benchmark pool
+pipeline = AionPipeline.from_pretrained("tablinum/aion-small", experts="clean")  # or "config", "core", "full"
 pred_df = pipeline.predict_df(df, prediction_length=48, quantile_levels=[0.1, 0.5, 0.9])
 print(pipeline.last_weights)                      # which models were used, and how much
+
+# Native autogluon/fev evaluation (separates validation fitting from test forecasting):
+# predictions, train_time_s, infer_time_s = pipeline.predict_fev(task)
 ```
 
 **CLI 1-liner:**
@@ -47,7 +52,7 @@ AutoGluon currently requires `chronos-forecasting` 2.x, which cannot load Chrono
 - **Pass related series together.** The ensemble needs at least 6 usable series in a call to judge the experts. With fewer, you get the anchor's forecast unchanged, and `last_weights` says so.
 - **Quantiles** must lie between 0.1 and 0.9.
 - **First use is slower.** Weights download, and on a GPU TiRex-2 compiles its kernels once.
-- **Known future covariates** are not supported yet; passing `future_df` raises an error.
+- **Known future covariates:** Native `pipeline.predict_fev(task)` supports `fev` known future covariates (`known_dynamic_columns`) and multivariate `cross_learning=True` on the Chronos-3 anchor; standalone `predict_df` remains target-only (`future_df` raises `NotImplementedError`).
 
 See [examples/quickstart.ipynb](examples/quickstart.ipynb) for a runnable Colab-ready notebook, [hf_release/](hf_release/) for the 5-size Hugging Face repo scaffolds + Gradio Space (`hf_release/space/app.py`).
 
@@ -88,7 +93,7 @@ These compare with Chronos-3's **published** scores: AION is ahead in 13 of 15 c
 
 Read them with these limits in mind:
 
-- They were measured with the research code in `src/aion/p115_*.py` and `src/aion/workers/`, using the `full` pool. The package uses the same fitting and pooling functions, but not the benchmark's re-fitting across rolling windows or its covariate handling, so it has not itself been scored on these 295 tasks.
+- They were measured with the research code moved to `benchmarks/phase116/`, using the `full` pool (10 experts). Starting with `aion-forecast 0.1.3`, the default `clean` config removes `FlowState`, `TimesFM-2.5`, and `PatchTST-FM` for zero `fev-bench` pretraining overlap (`trained_on_datasets = []`), and `pipeline.predict_fev(task)` runs one fixed configuration with measured `training_time_s` / `inference_time_s`.
 - Each cell reports the best of several ensemble variants run on that benchmark, which favours AION somewhat.
 
 ---
