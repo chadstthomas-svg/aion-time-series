@@ -21,7 +21,7 @@ EXPERT_SETS: dict[str, tuple[str, ...]] = {
         "T0_gamma_nosym",
         "T0_gamma_sym",
         "TT_toto2_2p5B",
-        "TX2_gift",
+        "TX2_fev",
         "STAT_ridge_fourier",
         "STAT_damped_theta",
     ),

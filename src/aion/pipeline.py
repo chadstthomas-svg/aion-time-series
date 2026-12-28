@@ -33,6 +33,7 @@ _FAMILIES = {
     "FM25_timesfm25": "FM25",
     "TT_toto2_2p5B": "Toto2",
     "TX2_gift": "TX2",
+    "TX2_fev": "TX2",
     "PTFM_r1": "PTFM",
     "STAT_ridge_fourier": "STAT",
     "STAT_damped_theta": "STAT",
@@ -304,6 +305,7 @@ class AionPipeline:
         for name, builder, args in (
             ("C2_raw", "build_c2_array_predictor", ()),
             ("TX2_gift", "build_tirex2_predictor", ("NX-AI/TiRex-2-gifteval-zs",)),
+            ("TX2_fev", "build_tirex2_predictor", ("NX-AI/TiRex-2-fevbench",)),
             ("PTFM_r1", "build_ptfm_r1_predictor", ()),
             ("FS_flowstate_18M", "build_fs_predictor", ()),
             ("FM25_timesfm25", "build_fm25_predictor", ()),
