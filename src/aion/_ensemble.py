@@ -139,6 +139,67 @@ def compute_val_mase(ctx_list: list[np.ndarray], y_true_list: list[np.ndarray], 
     return math.exp(float(np.mean(np.log(arr))))
 
 
+def compute_item_sqls(
+    ctx_list: list[np.ndarray],
+    y_true_list: list[np.ndarray],
+    q_pred_list: list[np.ndarray],
+    period: int,
+) -> np.ndarray:
+    """Return 1D scaled quantile loss (SQL) score per item-channel across all 9 deciles."""
+    out = []
+    tau = DECILES[None, :]
+    for ctx, yt, qp in zip(ctx_list, y_true_list, q_pred_list, strict=True):
+        for c in range(ctx.shape[0]):
+            yt_c = np.asarray(yt[c], dtype=np.float64)
+            qp_c = np.asarray(qp[c], dtype=np.float64)
+            mask = np.isfinite(yt_c) & np.isfinite(qp_c).all(axis=-1)
+            if not mask.any():
+                continue
+            err = yt_c[mask, None] - qp_c[mask]
+            pinball = np.maximum(tau * err, (tau - 1.0) * err)
+            denom = channel_denom(ctx[c], period)
+            sql = 2.0 * float(np.mean(pinball)) / denom
+            out.append(min(max(sql, 1e-4), 1e4))
+    return np.asarray(out, dtype=np.float64)
+
+
+def compute_val_sql(
+    ctx_list: list[np.ndarray],
+    y_true_list: list[np.ndarray],
+    q_pred_list: list[np.ndarray],
+    period: int,
+) -> float | None:
+    arr = compute_item_sqls(ctx_list, y_true_list, q_pred_list, period)
+    if arr.size == 0:
+        return None
+    return math.exp(float(np.mean(np.log(arr))))
+
+
+def _item_cut_offsets(
+    val_fold: dict,
+    q_pred_list: list[np.ndarray],
+    *,
+    use_sql: bool,
+) -> np.ndarray | None:
+    raw_cuts = val_fold.get("cut_offsets")
+    if not raw_cuts or len(raw_cuts) != len(val_fold["ctx"]):
+        return None
+    out: list[int] = []
+    for ctx, yt, qp, off in zip(val_fold["ctx"], val_fold["y_true"], q_pred_list, raw_cuts, strict=True):
+        for c in range(ctx.shape[0]):
+            yt_c = np.asarray(yt[c], dtype=np.float64)
+            if use_sql:
+                qp_c = np.asarray(qp[c], dtype=np.float64)
+                mask = np.isfinite(yt_c) & np.isfinite(qp_c).all(axis=-1)
+            else:
+                yp_c = np.asarray(qp[c, :, 4], dtype=np.float64)
+                mask = np.isfinite(yt_c) & np.isfinite(yp_c)
+            if not mask.any():
+                continue
+            out.append(int(off))
+    return np.asarray(out, dtype=np.int64)
+
+
 def _ridge_solve(X: np.ndarray, y: np.ndarray, alpha: float, penalize_first: bool = False) -> np.ndarray:
     F = X.shape[1]
     reg = np.full(F, float(alpha), dtype=np.float64)
@@ -425,6 +486,47 @@ def _solve_simplex_logmase_pgd(P: np.ndarray, Y: np.ndarray, mask: np.ndarray, r
     return best_w / float(np.sum(best_w))
 
 
+def _solve_simplex_logsql_pgd(
+    P_q: np.ndarray,
+    Y: np.ndarray,
+    mask: np.ndarray,
+    row_inv_d: np.ndarray,
+    anchor_w: np.ndarray,
+    lam_eff: float,
+    n_steps: int = 300,
+) -> np.ndarray:
+    M = P_q.shape[1]
+    w = anchor_w.copy()
+    best_w = anchor_w.copy()
+    best_obj = float("inf")
+    eps = 1e-4
+    tau = DECILES[None, None, :]
+    scale = 2.0 / float(P_q.shape[-1])
+    y3 = Y[:, :, None]
+    m3 = mask[:, :, None]
+    for t in range(n_steps):
+        pred_q = np.tensordot(w, P_q, axes=(0, 0))
+        err = y3 - pred_q
+        pinball = np.maximum(tau * err, (tau - 1.0) * err)
+        sql_i = scale * np.sum(pinball * m3, axis=(1, 2)) * row_inv_d
+        obj = float(np.mean(np.log(sql_i + eps))) + lam_eff * float(np.sum((w - anchor_w) ** 2))
+        if obj < best_obj - 1e-12:
+            best_obj = obj
+            best_w = w.copy()
+        inv_s = (1.0 / (sql_i + eps)) / float(M)
+        sgn_q = scale * ((pred_q > y3).astype(np.float64) - tau) * m3 * (row_inv_d * inv_s)[:, None, None]
+        grad = np.sum(P_q * sgn_q[None, :, :, :], axis=(1, 2, 3)) + 2.0 * lam_eff * (w - anchor_w)
+        gnorm = float(np.linalg.norm(grad))
+        if gnorm < 1e-12:
+            break
+        eta = 0.08 * (0.5 * (1.0 + math.cos(math.pi * t / float(n_steps)))) + 0.005 / math.sqrt(t + 1.0)
+        w = _project_simplex(w - eta * (grad / gnorm))
+    best_w = np.where(best_w < 1e-3, 0.0, best_w)
+    if float(np.sum(best_w)) <= 0.0:
+        return anchor_w.copy()
+    return best_w / float(np.sum(best_w))
+
+
 def _prepare_val_tensors(val_fold: dict, val_experts: list[list[np.ndarray]], keep: list[int]):
     period = int(val_fold["period"])
     P_rows, Y_rows, M_rows, D_rows = [], [], [], []
@@ -437,6 +539,29 @@ def _prepare_val_tensors(val_fold: dict, val_experts: list[list[np.ndarray]], ke
                 continue
             d = channel_denom(ctx[c], period)
             p_k = np.stack([val_experts[k][item_i][c, :, 4].astype(np.float64) for k in keep], axis=0)
+            if not np.isfinite(p_k).all():
+                continue
+            P_rows.append(p_k)
+            Y_rows.append(np.where(mask_c, yt_c, 0.0))
+            M_rows.append(mask_c.astype(np.float64))
+            D_rows.append(1.0 / (d * cnt))
+    if not P_rows:
+        return None
+    return (np.stack(P_rows, axis=1), np.stack(Y_rows, axis=0), np.stack(M_rows, axis=0), np.asarray(D_rows, dtype=np.float64))
+
+
+def _prepare_val_q_tensors(val_fold: dict, val_experts: list[list[np.ndarray]], keep: list[int]):
+    period = int(val_fold["period"])
+    P_rows, Y_rows, M_rows, D_rows = [], [], [], []
+    for item_i, (ctx, yt) in enumerate(zip(val_fold["ctx"], val_fold["y_true"], strict=True)):
+        for c in range(ctx.shape[0]):
+            yt_c = np.asarray(yt[c], dtype=np.float64)
+            mask_c = np.isfinite(yt_c)
+            cnt = int(np.sum(mask_c))
+            if cnt == 0:
+                continue
+            d = channel_denom(ctx[c], period)
+            p_k = np.stack([val_experts[k][item_i][c].astype(np.float64) for k in keep], axis=0)
             if not np.isfinite(p_k).all():
                 continue
             P_rows.append(p_k)
@@ -464,6 +589,7 @@ def fit_logmase_horizon_binned(
     stat_max_mult: float = 1.12,
     keep_ratio: float = 1.50,
     extra_elig_mask: list[bool] | None = None,
+    use_sql: bool = False,
 ) -> tuple[list[float], np.ndarray, list[list[float]]]:
     K = len(names)
     anchor_np = np.asarray(w_anchor_full, dtype=np.float64)
@@ -494,7 +620,7 @@ def fit_logmase_horizon_binned(
         w_one[keep[0]] = 1.0
         return w_one, np.broadcast_to(np.asarray(w_one)[None, :], (H_test, K)).copy(), [w_one, w_one, w_one]
 
-    prep = _prepare_val_tensors(val_fold, val_experts, keep)
+    prep = _prepare_val_q_tensors(val_fold, val_experts, keep) if use_sql else _prepare_val_tensors(val_fold, val_experts, keep)
     if prep is None:
         w_fb = list(anchor_np)
         return w_fb, np.broadcast_to(anchor_np[None, :], (H_test, K)).copy(), [w_fb, w_fb, w_fb]
@@ -502,8 +628,9 @@ def fit_logmase_horizon_binned(
     anc_keep = anchor_np[keep]
     anc_keep = anc_keep / float(np.sum(anc_keep)) if float(np.sum(anc_keep)) > 0.0 else np.ones(len(keep), dtype=np.float64) / float(len(keep))
 
+    solve_fn = _solve_simplex_logsql_pgd if use_sql else _solve_simplex_logmase_pgd
     lam_eff = float(lam0) / math.sqrt(max(n_val, 1) / 16.0)
-    w_glob_keep = _solve_simplex_logmase_pgd(P, Y, mask, row_inv_d, anc_keep, lam_eff)
+    w_glob_keep = solve_fn(P, Y, mask, row_inv_d, anc_keep, lam_eff)
     w_global = [0.0] * K
     for loc_i, orig_i in enumerate(keep):
         w_global[orig_i] = float(w_glob_keep[loc_i])
@@ -515,14 +642,16 @@ def fit_logmase_horizon_binned(
     val_bins = np.array_split(np.arange(H_val), 3)
     bin_ws_full = []
     for idx_b in val_bins:
-        Pb, Yb, mb = P[:, :, idx_b], Y[:, idx_b], mask[:, idx_b]
+        Pb = P[:, :, idx_b, :] if use_sql else P[:, :, idx_b]
+        Yb, mb = Y[:, idx_b], mask[:, idx_b]
         cnt_b = np.sum(mb, axis=-1)
         valid_r = cnt_b > 0
         if int(np.sum(valid_r)) == 0:
             bin_ws_full.append(list(w_global))
             continue
         row_inv_b = row_inv_d[valid_r] * (np.sum(mask[valid_r], axis=-1) / cnt_b[valid_r])
-        wb_keep = _solve_simplex_logmase_pgd(Pb[:, valid_r, :], Yb[valid_r], mb[valid_r], row_inv_b, w_glob_keep, lam_b_eff)
+        Pb_valid = Pb[:, valid_r, :, :] if use_sql else Pb[:, valid_r, :]
+        wb_keep = solve_fn(Pb_valid, Yb[valid_r], mb[valid_r], row_inv_b, w_glob_keep, lam_b_eff)
         w_full = [0.0] * K
         for loc_i, orig_i in enumerate(keep):
             w_full[orig_i] = float(wb_keep[loc_i])
@@ -565,6 +694,10 @@ def fit_s7_eb_v2(
     eb_scale: float = 0.75,
     sub_t_min: float = 2.0,
     use_n_items_orig: bool = True,
+    use_sql: bool = False,
+    min_anchor_w: float = 0.0,
+    guard_mult: float = 1.00,
+    keep_ratio: float = 1.25,
 ) -> tuple[list[float], np.ndarray, list[list[float]], dict]:
     """S7-v2: Effective-DOF cluster-aware significance gating + configurable EB anchor shrinkage."""
     K = len(keep_names)
@@ -579,7 +712,8 @@ def fit_s7_eb_v2(
         w0 = list(e_ref_arr)
         return w0, np.broadcast_to(e_ref_arr[None, :], (H_test, K)).copy(), [w0, w0, w0], {"alpha_eb": 0.0, "t_ens": 0.0, "n_eff": n_eff}
 
-    ref_items = compute_item_mases(val_fold["ctx"], val_fold["y_true"], sub_vlists[ref_idx], period)
+    item_fn = compute_item_sqls if use_sql else compute_item_mases
+    ref_items = item_fn(val_fold["ctx"], val_fold["y_true"], sub_vlists[ref_idx], period)
     if ref_items.size == 0:
         w0 = list(e_ref_arr)
         return w0, np.broadcast_to(e_ref_arr[None, :], (H_test, K)).copy(), [w0, w0, w0], {"alpha_eb": 0.0, "t_ens": 0.0, "n_eff": n_eff}
@@ -604,7 +738,7 @@ def fit_s7_eb_v2(
         if ve is None or not sub_vlists[idx_k]:
             elig[idx_k] = False
             continue
-        k_items = compute_item_mases(val_fold["ctx"], val_fold["y_true"], sub_vlists[idx_k], period)
+        k_items = item_fn(val_fold["ctx"], val_fold["y_true"], sub_vlists[idx_k], period)
         if k_items.size != ref_items.size:
             elig[idx_k] = False
             continue
@@ -630,17 +764,17 @@ def fit_s7_eb_v2(
     verrs_f = {n: (verrs[n] if elig[i] else None) for i, n in enumerate(keep_names)}
     w_r3 = compute_family_router_v3(
         verrs_f, keep_names, fam_map, max(n_eff, 1),
-        beta=20.0, guard_mult=1.00, gates=sub_gates, ref_key=ref_key,
+        beta=20.0, guard_mult=float(guard_mult), gates=sub_gates, ref_key=ref_key,
     )
     w_glob, w_hk, bins = fit_logmase_horizon_binned(
         val_fold, verrs_f, sub_vlists, keep_names, w_r3, H_test,
         lam0=0.008, lam_bin=0.012, gates=sub_gates, ref_key=ref_key,
-        stat_names=s_names, stat_max_mult=stat_max_mult, keep_ratio=1.25,
-        extra_elig_mask=elig,
+        stat_names=s_names, stat_max_mult=stat_max_mult, keep_ratio=float(keep_ratio),
+        extra_elig_mask=elig, use_sql=use_sql,
     )
 
     val_ens = pool_task_list(sub_vlists, w_glob)
-    ens_items = compute_item_mases(val_fold["ctx"], val_fold["y_true"], val_ens, period)
+    ens_items = item_fn(val_fold["ctx"], val_fold["y_true"], val_ens, period)
     d_ens = log_ref - np.log(ens_items + 1e-4)
     se_ens = (float(np.std(d_ens)) / max(math.sqrt(d_ens.size), 1.0)) * dof_mult
     t_ens = float(np.mean(d_ens)) / max(se_ens, 1e-6)
@@ -651,10 +785,41 @@ def fit_s7_eb_v2(
         shrink_t = max(0.0, 1.0 - (eb_scale / max(t_ens, 1e-6)) ** 2)
         alpha_eb = float(np.clip(shrink_t * (n_eff / (n_eff + 4.0)), 0.0, 1.0))
 
+    cut_pass: bool | None = None
+    mase_delta: float | None = None
+    if use_sql and alpha_eb > 0.0:
+        ref_m = compute_item_mases(val_fold["ctx"], val_fold["y_true"], sub_vlists[ref_idx], period)
+        ens_m = compute_item_mases(val_fold["ctx"], val_fold["y_true"], val_ens, period)
+        if ref_m.size == ens_m.size and ref_m.size > 0:
+            mase_delta = float(np.mean(np.log(ref_m + 1e-4) - np.log(ens_m + 1e-4)))
+            if mase_delta < -0.005:
+                alpha_eb = 0.0
+        if alpha_eb > 0.0:
+            cut_arr = _item_cut_offsets(val_fold, sub_vlists[ref_idx], use_sql=True)
+            if cut_arr is not None and cut_arr.size == d_ens.size:
+                unique_cuts = np.unique(cut_arr)
+                if unique_cuts.size >= 2:
+                    n_pos = int(sum(float(np.mean(d_ens[cut_arr == c])) > 0.0 for c in unique_cuts))
+                    is_low_freq = safe_needs_differencing(val_fold.get("freq"))
+                    req_pos = int(unique_cuts.size) if (is_low_freq and unique_cuts.size <= 3) else (int(unique_cuts.size) + 1) // 2
+                    cut_pass = n_pos >= req_pos
+                    if not cut_pass:
+                        alpha_eb = 0.0
+
+    if min_anchor_w > 0.0:
+        alpha_eb = min(alpha_eb, max(0.0, 1.0 - float(min_anchor_w)))
+
     w_glob_eb = [float((1.0 - alpha_eb) * e_ref_arr[i] + alpha_eb * w_glob[i]) for i in range(K)]
     w_hk_eb = (1.0 - alpha_eb) * e_ref_arr[None, :] + alpha_eb * w_hk
     bins_eb = [[float((1.0 - alpha_eb) * e_ref_arr[i] + alpha_eb * b[i]) for i in range(K)] for b in bins]
-    return w_glob_eb, w_hk_eb, bins_eb, {"alpha_eb": round(alpha_eb, 3), "t_ens": round(t_ens, 2), "n_elig": sum(elig), "n_eff": n_eff}
+    info: dict = {"alpha_eb": round(alpha_eb, 3), "t_ens": round(t_ens, 2), "n_elig": sum(elig), "n_eff": n_eff}
+    if use_sql:
+        info["use_sql"] = True
+        if mase_delta is not None:
+            info["mase_d"] = round(mase_delta, 4)
+        if cut_pass is not None:
+            info["cut_pass"] = cut_pass
+    return w_glob_eb, w_hk_eb, bins_eb, info
 
 
 def build_multi_window_val_fold(raw_calls: list[tuple[list[np.ndarray], int]], freq: str) -> dict:

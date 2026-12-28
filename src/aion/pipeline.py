@@ -570,17 +570,17 @@ class AionPipeline:
             return {"H_val": 0, "n_val": 0, "n_items_orig": 0, "freq": freq_str, "period": period, "ctx": [], "y_true": []}
 
         n_cand = len(cand_ids)
-        offsets = [1]
+        offsets = [1, 2, 3]
         if n_cand < 8:
             offsets = [1, 2, 3, 4, 5, 6]
-        elif n_cand < 32:
+        elif n_cand < 24:
             offsets = [1, 2, 3, 4]
-        if n_cand > 64:
-            stride = max(1, n_cand // 64)
-            cand_ids = cand_ids[::stride][:64]
+        elif n_cand > 22:
+            stride = max(1, n_cand // 22)
+            cand_ids = cand_ids[::stride][:22]
 
         val_past_parts, val_fut_parts = [], []
-        val_ctx, val_true, sel_ids = [], [], []
+        val_ctx, val_true, sel_ids, val_cuts = [], [], [], []
         fut_cols = [c for c in future_df.columns if c in past_df.columns] if future_df is not None else []
 
         for off in offsets:
@@ -607,6 +607,7 @@ class AionPipeline:
                 val_ctx.append(ctx_arr.copy())
                 val_true.append(true_arr.copy())
                 sel_ids.append(vid)
+                val_cuts.append(int(off))
                 if len(sel_ids) >= 64:
                     break
             if len(sel_ids) >= 64:
@@ -623,6 +624,7 @@ class AionPipeline:
             "period": period,
             "ctx": val_ctx,
             "y_true": val_true,
+            "cut_offsets": val_cuts,
             "val_past_df": pd.concat(val_past_parts, ignore_index=True),
             "val_future_df": pd.concat(val_fut_parts, ignore_index=True) if val_fut_parts else None,
             "target_columns": list(target_columns),
@@ -720,6 +722,7 @@ class AionPipeline:
         )
         names = [ref]
         w_hk = np.ones((horizon, 1), dtype=np.float64)
+        extra_view_specs: dict[str, tuple[bool, int | None]] = {}
 
         if self.experts and min(int(val_fold["n_val"]), int(val_fold["n_items_orig"])) >= min_n_eff:
             df_val_ref = self._predict_anchor_fev_df(
@@ -743,6 +746,37 @@ class AionPipeline:
                     for iid in val_fold["sel_ids"]
                 ]
             }
+            cov_aware: set[str] = {ref}
+            extra_view_families: dict[str, str] = {}
+            if self.anchor == "chronos-3":
+                view_candidates: list[tuple[str, str, bool, int | None]] = []
+                if cross_learning:
+                    view_candidates.append((f"{ref}_nocross", "C3_nocross", False, context_length))
+                if (context_length is None or int(context_length) > 512) and max(a.shape[-1] for a in val_fold["ctx"]) > 512:
+                    view_candidates.append((f"{ref}_ctx512", "C3_ctx512", cross_learning, 512))
+                for v_name, v_fam, v_cl, v_ctx in view_candidates:
+                    df_val_v = self._predict_anchor_fev_df(
+                        val_fold["val_past_df"],
+                        future_df=val_fold["val_future_df"],
+                        id_col=id_col,
+                        ts_col=ts_col,
+                        target_columns=val_fold["target_columns"],
+                        horizon=val_fold["H_val"],
+                        quantile_levels=decile_levels,
+                        batch_size=eff_bs,
+                        min_batch_size=num_variates,
+                        cross_learning=v_cl,
+                        context_length=v_ctx,
+                    )
+                    qv = df_val_v[decile_cols].to_numpy(dtype=np.float32)
+                    vvg = df_val_v.groupby([id_col, "target_name"], sort=False).indices
+                    val_preds[v_name] = [
+                        np.stack([qv[vvg[(iid, col)]] for col in val_fold["target_columns"]], axis=0).astype(np.float32)
+                        for iid in val_fold["sel_ids"]
+                    ]
+                    cov_aware.add(v_name)
+                    extra_view_families[v_name] = v_fam
+                    extra_view_specs[v_name] = (v_cl, v_ctx)
             use_t0_sym = ens.safe_needs_differencing(w_freq)
             period = int(val_fold["period"])
             for g_names, load in self._expert_groups(w_freq):
@@ -758,19 +792,24 @@ class AionPipeline:
             names = list(val_preds)
             families: dict[str, list[str]] = {}
             for name in names:
-                families.setdefault("C3" if name == ref else _FAMILIES.get(name, "C3"), []).append(name)
-            verrs = {n: ens.compute_val_mase(val_fold["ctx"], val_fold["y_true"], val_preds[n], period) for n in names}
+                fam = "C3" if name == ref else extra_view_families.get(name, _FAMILIES.get(name, "C3"))
+                families.setdefault(fam, []).append(name)
+            verrs = {n: ens.compute_val_sql(val_fold["ctx"], val_fold["y_true"], val_preds[n], period) for n in names}
             gates = {n: g for n, g in _LARGE_SUB_GATES.items() if n in names} or None
             _, w_hk, _, info = ens.fit_s7_eb_v2(
                 val_fold, verrs, [val_preds[n] for n in names], names, families, horizon,
                 ref_key=ref, sub_gates=gates, stat_names=set(_STATS), stat_max_mult=0.90,
                 strict_view_names=set(), has_known_cov=has_known_cov,
-                cov_blind_names=set(self.experts), cov_aware_names={ref},
+                cov_blind_names=set(self.experts), cov_aware_names=cov_aware,
                 min_n_eff=min_n_eff,
-                t_ens_min=float(rcfg.get("t_ens_min", 1.5)),
-                eb_scale=float(rcfg.get("eb_scale", 0.75)),
-                sub_t_min=float(rcfg.get("sub_t_min", 2.0)),
+                t_ens_min=float(rcfg.get("fev_t_ens_min", 0.50)),
+                eb_scale=float(rcfg.get("fev_eb_scale", 0.40)),
+                sub_t_min=float(rcfg.get("fev_sub_t_min", 1.25)),
                 use_n_items_orig=bool(rcfg.get("use_n_items_orig", True)),
+                use_sql=True,
+                min_anchor_w=float(rcfg.get("min_anchor_w", 0.70)),
+                guard_mult=float(rcfg.get("fev_guard_mult", 1.08)),
+                keep_ratio=float(rcfg.get("fev_keep_ratio", 1.35)),
             )
             logger.info("fev ensemble fit (%s): %s", getattr(task, "task_name", "?"), info)
 
@@ -801,7 +840,10 @@ class AionPipeline:
         else:
             active_names = [names[k] for k in active_indices]
             wanted = {n for n in active_names if n != ref}
+            wanted_views = [n for n in active_names if n in extra_view_specs]
+            non_view_wanted = {n for n in wanted if n not in extra_view_specs}
             anchor_win_q: list[np.ndarray] = []
+            view_win_q: dict[str, list[np.ndarray]] = {n: [] for n in wanted_views}
             fev_inputs: list[dict[str, Any]] = []
             fev_eval_meta: list[dict[str, Any]] = []
 
@@ -826,6 +868,28 @@ class AionPipeline:
                 df_idx_groups = df0.groupby([w_id_col, "target_name"], sort=False).indices
                 anchor_win_q.append(q0)
 
+                for v_name in wanted_views:
+                    v_cl, v_ctx = extra_view_specs[v_name]
+                    df_v = self._predict_anchor_fev_df(
+                        past_df,
+                        future_df=future_df,
+                        id_col=w_id_col,
+                        ts_col=w_ts_col,
+                        target_columns=tcols,
+                        horizon=w_h,
+                        quantile_levels=decile_levels,
+                        batch_size=eff_bs,
+                        min_batch_size=num_variates,
+                        cross_learning=v_cl,
+                        context_length=v_ctx,
+                    )
+                    qv_raw = df_v[decile_cols].to_numpy(dtype=np.float32)
+                    v_grp = df_v.groupby([w_id_col, "target_name"], sort=False).indices
+                    qw = np.empty_like(q0)
+                    for key_id, dst_idx in df_idx_groups.items():
+                        qw[dst_idx] = qv_raw[v_grp[key_id]]
+                    view_win_q[v_name].append(qw)
+
                 item_groups = past_df.groupby(w_id_col, sort=False).indices
                 item_ids_order = list(item_groups.keys())
                 col_raw = {col: past_df[col].to_numpy(dtype=np.float32) for col in tcols}
@@ -846,16 +910,16 @@ class AionPipeline:
                     "target_columns": list(window.target_columns),
                 })
 
-            expert_win_q: dict[str, list[np.ndarray]] = {ref: anchor_win_q}
+            expert_win_q: dict[str, list[np.ndarray]] = {ref: anchor_win_q, **view_win_q}
             period = int(val_fold["period"])
-            if wanted:
+            if non_view_wanted:
                 for g_names, load in self._expert_groups(w_freq):
-                    if not any(n in wanted for n in g_names):
+                    if not any(n in non_view_wanted for n in g_names):
                         continue
                     with self._eager_on_cpu():
                         predictors = load()
                         for name, predict in zip(g_names, predictors, strict=True):
-                            if name not in wanted:
+                            if name not in non_view_wanted:
                                 continue
                             out_w: list[np.ndarray] = []
                             for w_idx, w_in in enumerate(fev_inputs):

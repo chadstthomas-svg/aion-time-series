@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aion-forecast"
-version = "0.1.5"
+version = "0.1.6"
 description = "Pure Apache-2.0 zero-shot probabilistic time-series forecasting suite with causal Empirical-Bayes stacking and a Chronos-2-compatible DataFrame API."
 readme = "PYPI_README.md"
 license = "Apache-2.0"

@@ -47,7 +47,13 @@ class _FakeAnchor:
     ) -> pd.DataFrame:
         targets = [target] if isinstance(target, str) else list(target)
         levels = list(quantile_levels or ens.DECILES.tolist())
-        self.df_calls.append({"has_future": future_df is not None, "n_targets": len(targets), "horizon": prediction_length})
+        self.df_calls.append({
+            "has_future": future_df is not None,
+            "n_targets": len(targets),
+            "horizon": prediction_length,
+            "cross_learning": cross_learning,
+            "context_length": context_length,
+        })
         rows = []
         for item_id, g in past_df.groupby(id_column, sort=False):
             last_ts = pd.to_datetime(g[timestamp_column].iloc[-1])
@@ -152,16 +158,124 @@ def test_predict_fev_fast_path_single_anchor(tmp_path: Path) -> None:
     assert np.isfinite(summary["SQL"]) and np.isfinite(summary["MASE"])
 
 
-def test_predict_fev_ensemble_path_multivariate_with_cov(tmp_path: Path) -> None:
+def test_predict_fev_ensemble_path_multivariate_with_cov(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import contextlib
+
     # STAT challengers require n_eff >= 16 in fit_s7_eb_v2.
     task = _make_fake_task(tmp_path, multivariate=True, with_known_cov=True, n_items=20)
     # Large anchor bias ensures the statistical challenger earns weight and triggers the ensemble CDF-pool path.
     pipe = _make_pipeline("large", ["STAT_ridge_fourier", "STAT_damped_theta"], bias=40.0)
+    monkeypatch.setattr(pipe, "_eager_on_cpu", lambda: contextlib.nullcontext())
     preds, train_s, inf_s = pipe.predict_fev(task, batch_size=16)
     assert len(preds) == 2 and train_s > 0.0 and inf_s > 0.0
     assert pipe._anchor.fev_called == 0
     assert any(c["has_future"] for c in pipe._anchor.df_calls)
+    assert any(c["has_future"] and c["cross_learning"] is False for c in pipe._anchor.df_calls)
+    assert "C3_large_nocross" in pipe.last_weights[0]
     assert pipe.last_weights[0]["C3_large"] < 1.0
     assert sum(pipe.last_weights[0].values()) == pytest.approx(1.0)
     summary = task.evaluation_summary(preds, "aion-large", training_time_s=train_s, inference_time_s=inf_s)
     assert np.isfinite(summary["SQL"]) and np.isfinite(summary["MASE"])
+
+
+def test_sql_scoring_anchor_floor_and_multicut_consistency() -> None:
+    rng = np.random.default_rng(42)
+    n_items, H = 30, 8
+    ctx = [np.zeros((1, 40), dtype=np.float32) + np.linspace(0.0, 2.0, 40, dtype=np.float32) for _ in range(n_items)]
+    # Reference is accurate; challenger1 has exact same median but terrible tail calibration;
+    # challenger2 is well-calibrated across all 9 deciles.
+    y_true = [rng.normal(2.0, 0.5, size=(1, H)).astype(np.float32) for _ in range(n_items)]
+    offsets = [(i % 3) + 1 for i in range(n_items)]
+    q_good_spread = (ens.Z_DECILES * 0.5).astype(np.float32)
+    q_bad_spread = (ens.Z_DECILES * 12.0).astype(np.float32)
+    ref_q = [np.broadcast_to((2.0 + q_good_spread[None, :] + 1.0)[None, :, :], (1, H, 9)).copy() for _ in range(n_items)]
+    bad_tail_q = [np.broadcast_to((2.0 + q_bad_spread[None, :] + 1.0)[None, :, :], (1, H, 9)).copy() for _ in range(n_items)]
+    good_q = [np.broadcast_to((2.0 + q_good_spread[None, :])[None, :, :], (1, H, 9)).copy() for _ in range(n_items)]
+
+    val_fold = {"H_val": H, "n_val": n_items, "n_items_orig": n_items, "period": 7, "ctx": ctx, "y_true": y_true, "cut_offsets": offsets}
+    s_ref = ens.compute_val_sql(ctx, y_true, ref_q, 7)
+    s_bad = ens.compute_val_sql(ctx, y_true, bad_tail_q, 7)
+    s_good = ens.compute_val_sql(ctx, y_true, good_q, 7)
+    assert s_good is not None and s_ref is not None and s_bad is not None
+    assert s_good < s_ref < s_bad
+
+    # Anchor floor keeps ref >= 0.60 even when good_q strictly dominates across all 3 cuts.
+    names = ["C3_base", "bad_tail", "good"]
+    fams = {"C3": ["C3_base"], "B": ["bad_tail"], "G": ["good"]}
+    verrs = {"C3_base": s_ref, "bad_tail": s_bad, "good": s_good}
+    w_glob, w_hk, _, info = ens.fit_s7_eb_v2(
+        val_fold, verrs, [ref_q, bad_tail_q, good_q], names, fams, H,
+        ref_key="C3_base", use_sql=True, min_anchor_w=0.60,
+        t_ens_min=0.50, eb_scale=0.40, sub_t_min=1.25, guard_mult=1.08, keep_ratio=1.35,
+    )
+    assert w_glob[0] >= 0.60 - 1e-9
+    assert np.all(w_hk[:, 0] >= 0.60 - 1e-9)
+    assert info["cut_pass"] is True
+    assert info["alpha_eb"] <= 0.40 + 1e-9
+
+    # Multi-cut inconsistency gate: identical medians (so mase_d == 0), challenger crushes cut 1 tails
+    # but has slightly miscalibrated tails on cuts 2 & 3 -> cut_pass is False and alpha_eb == 0.
+    y_inc = [np.full((1, H), 2.0, dtype=np.float32) for _ in range(n_items)]
+    q_wide = (ens.Z_DECILES * 6.0).astype(np.float32)
+    q_slight = (ens.Z_DECILES * 0.8).astype(np.float32)
+    ref_inc, chal_inc = [], []
+    for off in offsets:
+        if off == 1:
+            ref_inc.append(np.broadcast_to((2.0 + q_wide[None, :])[None, :, :], (1, H, 9)).copy())
+            chal_inc.append(np.broadcast_to((2.0 + q_good_spread[None, :])[None, :, :], (1, H, 9)).copy())
+        else:
+            ref_inc.append(np.broadcast_to((2.0 + q_good_spread[None, :])[None, :, :], (1, H, 9)).copy())
+            chal_inc.append(np.broadcast_to((2.0 + q_slight[None, :])[None, :, :], (1, H, 9)).copy())
+    vf_inc = {**val_fold, "y_true": y_inc}
+    verrs_inc = {
+        "C3_base": ens.compute_val_sql(ctx, y_inc, ref_inc, 7),
+        "chal": ens.compute_val_sql(ctx, y_inc, chal_inc, 7),
+    }
+    w_inc, _, _, info_inc = ens.fit_s7_eb_v2(
+        vf_inc, verrs_inc, [ref_inc, chal_inc], ["C3_base", "chal"], {"C3": ["C3_base"], "C": ["chal"]}, H,
+        ref_key="C3_base", use_sql=True, min_anchor_w=0.60,
+        t_ens_min=0.50, eb_scale=0.40, sub_t_min=1.25, guard_mult=1.08, keep_ratio=1.35,
+    )
+    assert info_inc["cut_pass"] is False
+    assert info_inc["alpha_eb"] == 0.0
+    assert w_inc[0] == pytest.approx(1.0)
+
+    # Low-frequency strict consistency: 2/3 cuts improve (1/3 loses) -> passes on hourly ("h"),
+    # rejected on weekly ("W-FRI") to block single-season/holiday blow-ups like solar_1W.
+    ref_23, chal_23 = [], []
+    for off in offsets:
+        if off in (1, 2):
+            ref_23.append(np.broadcast_to((2.0 + q_wide[None, :])[None, :, :], (1, H, 9)).copy())
+            chal_23.append(np.broadcast_to((2.0 + q_good_spread[None, :])[None, :, :], (1, H, 9)).copy())
+        else:
+            ref_23.append(np.broadcast_to((2.0 + q_good_spread[None, :])[None, :, :], (1, H, 9)).copy())
+            chal_23.append(np.broadcast_to((2.0 + q_slight[None, :])[None, :, :], (1, H, 9)).copy())
+    verrs_23 = {
+        "C3_base": ens.compute_val_sql(ctx, y_inc, ref_23, 7),
+        "chal": ens.compute_val_sql(ctx, y_inc, chal_23, 7),
+    }
+    _, _, _, info_h = ens.fit_s7_eb_v2(
+        {**vf_inc, "freq": "h"}, verrs_23, [ref_23, chal_23], ["C3_base", "chal"], {"C3": ["C3_base"], "C": ["chal"]}, H,
+        ref_key="C3_base", use_sql=True, min_anchor_w=0.60,
+        t_ens_min=0.50, eb_scale=0.40, sub_t_min=1.25, guard_mult=1.08, keep_ratio=1.35,
+    )
+    w_w, _, _, info_w = ens.fit_s7_eb_v2(
+        {**vf_inc, "freq": "W-FRI"}, verrs_23, [ref_23, chal_23], ["C3_base", "chal"], {"C3": ["C3_base"], "C": ["chal"]}, H,
+        ref_key="C3_base", use_sql=True, min_anchor_w=0.60,
+        t_ens_min=0.50, eb_scale=0.40, sub_t_min=1.25, guard_mult=1.08, keep_ratio=1.35,
+    )
+    assert info_h["cut_pass"] is True and info_h["alpha_eb"] > 0.0
+    assert info_w["cut_pass"] is False and info_w["alpha_eb"] == 0.0 and w_w[0] == pytest.approx(1.0)
+
+
+def test_build_fev_val_fold_uses_three_cuts_when_large_n_cand(tmp_path: Path) -> None:
+    task = _make_fake_task(tmp_path, multivariate=False, with_known_cov=False, n_items=40)
+    w = next(iter(task.iter_windows()))
+    past_df, fut_df, _ = fev.convert_input_data(w, adapter="pandas")
+    vf = AionPipeline._build_fev_val_fold(
+        past_df, fut_df, list(w.target_columns), w.id_column, w.timestamp_column,
+        int(w.horizon), 1, 16, list(task.quantile_levels), "D",
+    )
+    assert vf["n_items_orig"] == 40
+    assert sorted(set(vf["cut_offsets"])) == [1, 2, 3]
+    assert len(vf["cut_offsets"]) == vf["n_val"] <= 64
