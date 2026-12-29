@@ -105,13 +105,13 @@ Before opening PRs, both live upstream repos were inspected via `gh api`:
     - `AION (Mini)`: `35.49%` MASE (`+1.94`), `56.10%` WQL (`+1.11`)
     - `AION (Tiny)`: `34.59%` MASE (`+2.26`), `55.26%` WQL (`+1.32`)
 - **`autogluon/fev` (`benchmarks/fev_bench/results/<model>.csv`):** Requires **34 exact columns** (including `WAPE`, `WQL`, `training_time_s`, `inference_time_s`, `fev_version`, `model_class`, `model_kwargs`, dataset config fields), a thin wrapper under `models/aion/`, and entries in `benchmarks/fev_bench/models.yaml`.
-  - **SUBMITTED & UPDATED (`Dec 27, 2026`, commit `0876e61`):** https://github.com/autogluon/fev/pull/276
-  - Thin wrapper: `models/aion/model.py` + `models/aion/requirements.txt` (`aion-forecast[fev]==0.1.4`), pinned 40-char HF commit SHAs for all 5 `tablinum/aion-*` repos (`config.json` v1.1 clean zero-overlap pool, `trained_on_datasets = []`, `zero_shot: false`).
+  - **SUBMITTED & UPDATED (`Dec 28, 2026`, commit `009977a`):** https://github.com/autogluon/fev/pull/276 ([final review reply](https://github.com/autogluon/fev/pull/276#issuecomment-8176958785))
+  - Thin wrapper: `models/aion/model.py` + `models/aion/requirements.txt` (`aion-forecast[fev]==0.1.6`), pinned 40-char HF commit SHAs for all 5 `tablinum/aion-*` repos (`config.json` v1.1 clean zero-overlap pool with `NX-AI/TiRex-2-fevbench` / `TX2_fev`, `trained_on_datasets = []`, `zero_shot: false`).
   - Family visibility: `aion-large` visible; `aion-{tiny,mini,small,base}` set to `hidden: true` per repo family rule.
-  - Verified **official unmodified `models/evaluate.py -m aion`** 100/100 `fev-bench` scores (`pytest test/test_fev_bench_submissions.py`: **384 passed, 13 skipped, 0 failed**; **0 overlapping datasets**):
-    - **`AION (Large)`:** **`54.52%` SQL** (`+1.02` vs. C3 Large `53.50%`), **`44.22%` MASE** (`+1.19` vs. `43.03%`), `8.5s` E2E/100 — **#1 on both SQL and MASE!**
-    - `AION (Base)`: `54.20%` SQL (`+1.08`), `43.91%` MASE (`+1.27`), `4.6s` E2E/100
-    - `AION (Small)`: `53.76%` SQL (`+1.20`), `43.38%` MASE (`+1.44`), `3.6s` E2E/100
-    - `AION (Mini)`: `52.13%` SQL (`+0.96`), `41.33%` MASE (`+1.06`), `3.1s` E2E/100
-    - `AION (Tiny)`: `51.09%` SQL (`+1.14`), `40.12%` MASE (`+1.28`)
-  - Real measured per-task `training_time_s` (validation-fold fitting) and `inference_time_s` (test-window forecasting) recorded on every row (`median ~23s train / 8–23s inf`).
+  - Verified **official unmodified `models/evaluate.py -m aion`** 100/100 `fev-bench` scores (`pytest test/test_fev_bench_submissions.py`: **384 passed, 13 skipped, 0 failed**; **0 overlapping datasets**, `0.0%` leakage):
+    - `AION (Large)`: `53.47%` SQL (`-0.03` vs. C3 Large `53.50%`), `42.98%` MASE (`-0.05` vs. `43.03%`), `90.7%` SQL win rate, `89.5%` MASE win rate
+    - **`AION (Base)`:** **`53.13%` SQL** (`+0.00`), **`42.65%` MASE** (`+0.01`), `88.9%` SQL win rate, `88.3%` MASE win rate
+    - **`AION (Small)`:** **`52.58%` SQL** (`+0.02`), **`41.97%` MASE** (`+0.02`), `84.9%` SQL win rate, `84.3%` MASE win rate
+    - **`AION (Mini)`:** **`51.19%` SQL** (`+0.02`), **`40.31%` MASE** (`+0.04`), `76.4%` SQL win rate, `75.0%` MASE win rate
+    - **`AION (Tiny)`:** **`50.07%` SQL** (`+0.13`), **`39.02%` MASE** (`+0.18`)
+  - Real measured per-task `training_time_s` (multi-cut causal validation-fold fitting) and `inference_time_s` (test-window forecasting) recorded on every row (`0` zero-time rows).
